@@ -63,7 +63,6 @@ jobs:
           retention-days: 1
 
   config-check:
-    needs: memcheck-rust
     name: Configs pass the RawlineCore checkers
     if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: ubuntu-24.04
@@ -76,65 +75,43 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
       - name: Checkout and prepare Rawline core
-        run: |
-          set -euo pipefail
-          CORE_DIR="$RUNNER_TEMP/Rawline"
-          git init -q "$CORE_DIR"
-          git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
-          git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
-          git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
-          bash scripts/prepare_core_ios.sh "$CORE_DIR"
-          mkdir -p "$CORE_DIR/core/cmd/rlcheck"
-          cp go/rlcheck/main.go "$CORE_DIR/core/cmd/rlcheck/"
-          mkdir -p "$CORE_DIR/core/cmd/carriercheck"
-          cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
-          mkdir -p "$CORE_DIR/core/cmd/memcheck"
-          cp go/memcheck/*.go "$CORE_DIR/core/cmd/memcheck/"
-          python3 go/memcheck/prepare.py "$CORE_DIR/core"
-          echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
+        run: bash scripts/checkout_core_linux.sh
       - name: Check every sample link's config
-        working-directory: ${{ env.CORE_DIR }}/core
+        working-directory: ${{ runner.temp }}/Rawline/core
         run: CGO_ENABLED=0 go run -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego ./cmd/rlcheck
       - name: Native transports run in process
-        working-directory: ${{ env.CORE_DIR }}/core
+        working-directory: ${{ runner.temp }}/Rawline/core
         run: CGO_ENABLED=0 go run -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0 ./cmd/carriercheck
+
+  memory:
+    needs: memcheck-rust
+    name: Memory under load ${{ matrix.part }}
+    if: github.repository == 'ttrroyy/RawlineIOS'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read core.properties
+        run: grep -v '^#' core.properties >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Checkout and prepare Rawline core
+        run: bash scripts/checkout_core_linux.sh
       - uses: actions/download-artifact@v8
         with:
           pattern: memcheck-rust-*
           path: ${{ runner.temp }}/servers
           merge-multiple: true
-      # iOS ends the extension at 50 MB: 40 paused downloads, then running ones, over every kind of transport.
       - name: Memory of every transport under load
-        working-directory: ${{ env.CORE_DIR }}/core
         env:
-          LIMIT_MB: 50
-          PARALLEL: 2
-        run: |
-          export CGO_ENABLED=0 SERVERS="$RUNNER_TEMP/servers"
-          TAGS=memcheck,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp
-          go build -ldflags=-checklinkname=0 -tags $TAGS -o "$SERVERS/memcheck" ./cmd/memcheck
-          # AIVPN is a library of Rust, so this one has cgo.
-          CGO_ENABLED=1 CGO_LDFLAGS="-L$SERVERS -laivpn_core -Wl,-rpath,$SERVERS" go build -ldflags=-checklinkname=0 -tags $TAGS,memcheck_aivpn -o "$SERVERS/memcheck-aivpn" ./cmd/memcheck
-          # The relay transports' own servers, of the commits prepare_core_ios.sh took the clients from.
-          SRC="$CORE_DIR/.rlios-src"
-          export GOTOOLCHAIN=auto # some of them ask for a newer Go than the core has
-          go -C "$SRC/mrtt" build -o "$SERVERS/mrtt" ./server
-          go -C "$SRC/wdttplus" build -o "$SERVERS/wdttplus" .
-          go -C "$SRC/free-turn-proxy" build -o "$SERVERS/freeturn" ./cmd/server
-          go -C "$SRC/fedarisha" build -o "$SERVERS/s3bypass" ./main
-          go -C "$SRC/openflux" build -o "$SERVERS/openflux" .
-          # Its server refuses what is not on the Internet, and the check's address is not.
-          sed -i 's/UnsafeAllowPrivateTargets: cfg.UnsafeAllowPrivateTargets,/UnsafeAllowPrivateTargets: true,/' "$SRC/olcrtc/internal/app/session/run.go"
-          go -C "$SRC/olcrtc" build -o "$SERVERS/olcrtc" ./cmd/olcrtc
-          chmod +x "$SERVERS"/*
-          (umask 077; head -c 32 /dev/urandom > "$SERVERS/aivpn.key")
-          echo '{"network_config":{"server_vpn_ip":"10.88.0.1","prefix_len":24,"mtu":"auto","keepalive_secs":8,"ipv6_enabled":false,"ipv6_prefix":"fd10:cafe::/48"},"mask_dir":"'"$SERVERS/masks"'"}' > "$SERVERS/aivpn.json"
-          sudo "$SERVERS/aivpn-server" --listen 203.0.113.1:443 --server-ip 203.0.113.1 --config "$SERVERS/aivpn.json" --key-file "$SERVERS/aivpn.key" --clients-db "$SERVERS/aivpn-clients.json" --audit-log "$RUNNER_TEMP/aivpn-audit.log" --add-client memcheck > "$RUNNER_TEMP/aivpn.out" 2>&1 || cat "$RUNNER_TEMP/aivpn.out"
-          grep -oE 'aivpn://[A-Za-z0-9_=+/-]+' "$RUNNER_TEMP/aivpn.out" | head -1 > "$SERVERS/aivpn.link"
-          # They open TUN interfaces, and need an address that is not the loopback.
-          sudo ip addr add 203.0.113.1/32 dev lo
-          bash "$GITHUB_WORKSPACE/scripts/jitsi_for_memcheck.sh" "$SERVERS"
-          sudo env LIMIT_MB="$LIMIT_MB" PARALLEL="$PARALLEL" SERVERS="$SERVERS" SSL_CERT_FILE="$SERVERS/jitsi-ca.pem" "$SERVERS/memcheck"
+          PART: ${{ matrix.part }}
+          PARTS: 4
+        run: bash scripts/memcheck_linux.sh
 
   core:
     name: RawlineCore xcframework
@@ -336,7 +313,7 @@ jobs:
   request-release:
     name: Request signed release
     if: github.ref_type == 'tag'
-    needs: [go-test, config-check, app]
+    needs: [go-test, config-check, memory, app]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/create-github-app-token@v3

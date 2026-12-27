@@ -128,6 +128,9 @@ func samples(dir, pin string, port int) []sample {
 		}
 		return out
 	}
+	masque := func(alpn string) string {
+		return fmt.Sprintf("masque://127.0.0.1:%d?path=%%2Fm&sni=a.test&insecure=1&alpn=%s&headers=%s", port, alpn, url.QueryEscape(`{"Authorization":"Basic dTpwdw=="}`))
+	}
 	ovpnTLS := map[string]any{"certificate_path": filepath.Join(dir, "cert.pem"), "key_path": filepath.Join(dir, "key.pem"), "verify_client_certificate": "none"}
 	ovpn := func(network string) string {
 		return fmt.Sprintf("client\ndev tun\nproto %s\nremote 127.0.0.1 %d\ncipher AES-256-GCM\n<auth-user-pass>\nu\npw\n</auth-user-pass>\n<ca>\n%s</ca>\n",
@@ -192,6 +195,13 @@ func samples(dir, pin string, port int) []sample {
 		{name: "wireguard", link: fmt.Sprintf(wgLink, url.PathEscape(b64(wgClient.Bytes())), port, url.QueryEscape(b64(wgServer.PublicKey().Bytes()))), endpoint: true,
 			box: map[string]any{"type": "wireguard", "tag": "in", "address": []string{"10.9.0.1/32"}, "private_key": b64(wgServer.Bytes()), "listen_port": port, "mtu": 1280,
 				"peers": []any{map[string]any{"public_key": b64(wgClient.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}}},
+		{name: "amneziawg", link: fmt.Sprintf(wgLink, url.PathEscape(b64(wgClient.Bytes())), port, url.QueryEscape(b64(wgServer.PublicKey().Bytes()))) +
+			"&jc=5&jmin=50&jmax=1000&s1=30&s2=40&h1=1001&h2=1002&h3=1003&h4=1004", endpoint: true,
+			box: map[string]any{"type": "wireguard", "tag": "in", "address": []string{"10.9.0.1/32"}, "private_key": b64(wgServer.Bytes()), "listen_port": port, "mtu": 1280,
+				"amnezia_wg": map[string]any{"jc": 5, "jmin": 50, "jmax": 1000, "s1": 30, "s2": 40, "h1": "1001", "h2": "1002", "h3": "1003", "h4": "1004"},
+				"peers":      []any{map[string]any{"public_key": b64(wgClient.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}}},
+		{name: "masque h3", link: masque("h3"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{3}})},
+		{name: "masque h2", link: masque("h2"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{2}})},
 		{name: "xhttp h2 packet-up", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 stream-up", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 stream-one", link: base + "&type=xhttp&path=%2Fx&mode=stream-one", xray: vless("xhttp", xh)},
@@ -811,16 +821,24 @@ func main() {
 	var failed atomic.Bool
 	var running sync.WaitGroup
 	slots := make(chan struct{}, envInt("PARALLEL", 3))
-	turns := map[string]*sync.Mutex{}
+	turns, parts := map[string]*sync.Mutex{}, map[string]int{}
 	for i, s := range samples(dir, pin, 0) {
 		if only := os.Getenv("ONLY"); only != "" && !strings.Contains(s.name, only) {
 			continue
 		}
-		turn := turns[s.turns]
-		if turn == nil || s.turns == "" {
-			turn = &sync.Mutex{}
-			turns[s.turns] = turn
+		// What takes turns stays on one runner.
+		group := s.turns
+		if group == "" {
+			group = s.name
 		}
+		if turns[group] == nil {
+			turns[group] = &sync.Mutex{}
+			parts[group] = len(parts) % envInt("PARTS", 1)
+		}
+		if parts[group] != envInt("PART", 0) {
+			continue
+		}
+		turn := turns[group]
 		running.Go(func() {
 			turn.Lock()
 			defer turn.Unlock()

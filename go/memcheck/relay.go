@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -94,6 +95,15 @@ func relaySamples(dir string, port int) []sample {
 				"net: { transport: %s, dns: \"8.8.8.8:53\" }\nudp: { enabled: true }\n", room, key, transport)))
 		}}
 	}
+	dns := func(name, mode string, args ...string) sample {
+		link := must(json.Marshal(map[string]any{"tag": name, "transport": map[string]any{"type": mode, "domain": "v.test", "pubkey": hex.EncodeToString(server.PublicKey().Bytes())},
+			"backend": map[string]any{"type": "socks"}, "resolvers": []string{fmt.Sprintf("127.0.0.1:%d", port)}}))
+		return sample{name: name, relay: true, link: "dnst://" + base64.StdEncoding.EncodeToString(link),
+			box: map[string]any{"type": "socks", "tag": "in", "listen": "127.0.0.1", "listen_port": port - 2000}, serve: func() {
+				program("vaydns", append(args, "-udp", fmt.Sprintf("127.0.0.1:%d", port), "-privkey", hex.EncodeToString(server.Bytes()), "-domain", "v.test",
+					"-upstream", fmt.Sprintf("127.0.0.1:%d", port-2000))...)
+			}}
+	}
 	secret := strings.Repeat("memcheck", 4)
 	flux := must(json.Marshal(map[string]any{"negotiate": true, "secret": secret, "transports": []any{map[string]any{"type": "direct", "dial": peer}}}))
 	var packed bytes.Buffer
@@ -120,6 +130,15 @@ func relaySamples(dir string, port int) []sample {
 			program("aivpn-server", "--listen", peer, "--config", filepath.Join(at, "aivpn.json"), "--key-file", filepath.Join(at, "aivpn.key"),
 				"--clients-db", filepath.Join(at, "aivpn-clients.json"), "--audit-log", filepath.Join(folder(), "audit.log"),
 				"--per-ip-pps-limit", "1000000", "--per-ip-authenticated-pps-limit", "10000000")
+		}},
+		dns("dnstt", "dnstt", "-dnstt-compat"), dns("vaydns", "vaydns"),
+		{name: "openconnect", relay: true, turns: "ocserv", text: fmt.Sprintf(`{"endpoints":[{"type":"openconnect","tag":"o","server":"https://%s","flavor":"anyconnect",
+			"username":"u","password":"pw","tls":{"insecure":true}}]}`, peer), serve: func() {
+			conf := file("ocserv.conf", fmt.Sprintf("auth = \"plain[passwd=%s]\"\nlisten-host = %s\ntcp-port = %d\nudp-port = %d\nrun-as-user = nobody\nrun-as-group = nogroup\n"+
+				"socket-file = %s/ocserv.sock\nserver-cert = %s\nserver-key = %s\nisolate-workers = false\ndevice = vpns\nipv4-network = 10.89.0.0/24\ndns = 1.1.1.1\n"+
+				"route = default\ncisco-client-compat = true\ndtls-legacy = true\nkeepalive = 300\ndpd = 90\nmax-same-clients = 0\nrate-limit-ms = 0\nauth-timeout = 240\n",
+				filepath.Join(os.Getenv("SERVERS"), "ocserv.passwd"), outside, port, port, folder(), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")))
+			program("ocserv", "-f", "-c", conf)
 		}},
 		olcrtc("datachannel"), olcrtc("vp8channel"),
 		// OpenFlux over its own port; its other transports are documents and rooms of services that have no server to run.
