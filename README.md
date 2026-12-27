@@ -18,6 +18,8 @@
 
 </div>
 
+> **Provider Edition** fork of [ttrroyy/RawlineIOS](https://github.com/ttrroyy/RawlineIOS). See [docs/PROVIDER_EDITION.md](docs/PROVIDER_EDITION.md) and [docs/UPSTREAM_MAINTENANCE.md](docs/UPSTREAM_MAINTENANCE.md).
+
 Помимо стандартных протоколов sing-box и Xray поддерживает MRTT, qWDTT, CSQTT, WDTT Plus, FreeTurn, olcRTC, OpenFlux, DNSTT, VayDNS, SlipStream, MasterDNS, CottenDNS, Soar, S3 Bypass, AIVPN и обфускацию WireGuard (wg-obfuscator, Phobos, wgobfs) - с подписками, тестом пинга и раздельной маршрутизацией.
 
 ## Скачать
