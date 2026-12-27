@@ -99,12 +99,14 @@ replace(qwdtt / "captcha_ios.go", "//go:build ios\n", "//go:build ios || memchec
 (qwdtt / "captcha_ios.go").rename(qwdtt / "captcha_app_side.go")  # the old name alone means iOS
 
 # wireguard-go as it is on iOS: on Linux it reads 128 packets at once, into 64 KB for each, where iOS has one of 1700 bytes.
-wireguard = own_copy(core, "golang.zx2c4.com/wireguard")
-ios = (wireguard / "device" / "queueconstants_ios.go").read_text(encoding="utf-8")
-default = wireguard / "device" / "queueconstants_default.go"
-head = default.read_text(encoding="utf-8").split("package device", 1)[0]
-assert "MaxSegmentSize = 1700" in ios and "//go:build" in head, "wireguard-go changed"
-default.write_text(head + "package device" + ios.split("package device", 1)[1], encoding="utf-8", newline="\n")
+# FreeTurn's AmneziaWG is a copy of it with the same sizes.
+for module in ("github.com/amnezia-vpn/amneziawg-go/v3", "golang.zx2c4.com/wireguard"):
+    wireguard = own_copy(core, module)
+    ios = (wireguard / "device" / "queueconstants_ios.go").read_text(encoding="utf-8")
+    default = wireguard / "device" / "queueconstants_default.go"
+    head = default.read_text(encoding="utf-8").split("package device", 1)[0]
+    assert "MaxSegmentSize = 1700" in ios and "//go:build" in head, module + " changed"
+    default.write_text(head + "package device" + ios.split("package device", 1)[1], encoding="utf-8", newline="\n")
 bind = wireguard / "conn" / "bind_std.go"
 replace(bind, 'runtime.GOOS == "linux" || runtime.GOOS == "android"', 'runtime.GOOS == "android"', 5)
 features = wireguard / "conn" / "features_linux.go"
