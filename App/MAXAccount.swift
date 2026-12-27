@@ -164,12 +164,13 @@ enum MAXAccountChoice {
     private static let key = "max-account-choice"
 
     static func slot(for profile: StoredProfile) -> Int? {
-        UserDefaults.standard.dictionary(forKey: key)?[profile.link ?? profile.id.uuidString] as? Int
+        let all = UserDefaults.standard.dictionary(forKey: key)
+        return (all?[profile.id.uuidString] ?? profile.link.flatMap { all?[$0] }) as? Int
     }
 
     static func set(_ slot: Int?, for profile: StoredProfile) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        all[profile.link ?? profile.id.uuidString] = slot
+        all[profile.id.uuidString] = slot
         UserDefaults.standard.set(all, forKey: key)
     }
 
@@ -178,8 +179,14 @@ enum MAXAccountChoice {
 
     static func keep(_ slot: Int, for profiles: [StoredProfile]) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        for profile in profiles { all[profile.link ?? profile.id.uuidString] = slot }
+        for profile in profiles { all[profile.id.uuidString] = slot }
         UserDefaults.standard.set(all, forKey: key)
+    }
+
+    static func change(_ change: ([String: Int]) -> [String: Int]) {
+        let all = (UserDefaults.standard.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Int }
+        let next = change(all)
+        if next != all { UserDefaults.standard.set(next, forKey: key) }
     }
 }
 

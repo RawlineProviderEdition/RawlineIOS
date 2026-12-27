@@ -53,6 +53,7 @@ final class ProfileStore: ObservableObject {
 
     init() {
         upgradeEngines()
+        if !unread { TurnChoice.settle(db.profiles) }
     }
 
     /// Reads the servers again when the first load could not (the app became active after an unlock).
@@ -70,6 +71,7 @@ final class ProfileStore: ObservableObject {
         db = fresh
         unread = false
         upgradeEngines()
+        TurnChoice.settle(db.profiles)
     }
 
     /// Servers saved before VLESS REALITY moved to Xray (as RawlineMobile runs it) move now, from
@@ -238,11 +240,6 @@ final class ProfileStore: ObservableObject {
             // An edited server stays in its subscription.
             profile.group = old.group
             profile.local = old.local
-            // An edit drops the link, and the chosen account is remembered by it.
-            if profile.link != old.link {
-                VKAccountChoice.set(VKAccountChoice.slot(for: old), for: profile)
-                MAXAccountChoice.set(MAXAccountChoice.slot(for: old), for: profile)
-            }
             db.profiles[i] = profile
         } else {
             profile.group = group
@@ -352,16 +349,17 @@ final class ProfileStore: ObservableObject {
             let sent = db.profiles.filter { $0.group == sub.id.uuidString && $0.local != true }
             let own = db.profiles.filter { $0.group == sub.id.uuidString && $0.local == true }
             // A server the provider still lists keeps its id: pins, the selection and test results stay on it.
-            var oldIDs: [String: UUID] = [:]
+            // Copies of one server take theirs in order.
+            var oldIDs: [String: [UUID]] = [:]
             for p in sent {
                 let key = p.link.flatMap { $0.isEmpty ? nil : $0 } ?? p.json
-                if oldIDs[key] == nil { oldIDs[key] = p.id }
+                oldIDs[key, default: []].append(p.id)
             }
             var reused = Set<UUID>()
             var unmatched: [Int] = []
             for i in fresh.indices {
                 let key = fresh[i].link.flatMap { $0.isEmpty ? nil : $0 } ?? fresh[i].json
-                if let id = oldIDs[key], reused.insert(id).inserted { fresh[i].id = id } else { unmatched.append(i) }
+                if let id = oldIDs[key]?.first(where: { !reused.contains($0) }), reused.insert(id).inserted { fresh[i].id = id } else { unmatched.append(i) }
             }
             // One whose link has changed (a new key or address) is known by its name and protocol, when only one
             // server of the subscription had them: route rules that go through it keep going there.
@@ -399,19 +397,14 @@ final class ProfileStore: ObservableObject {
             }
             for i in fresh.indices where fresh[i].native {
                 var old = previous[fresh[i].id]
-                if old == nil, let found = byAddress[RliosRelayAddress(fresh[i].json)], found.count == 1, reused.insert(found[0].id).inserted {
-                    old = found[0]
-                    fresh[i].id = found[0].id
+                // Copies at one address are told apart by their names, those of one name by their order.
+                if old == nil, let found = byAddress[RliosRelayAddress(fresh[i].json)],
+                   let one = found.count == 1 ? found[0] : found.first(where: { $0.name == fresh[i].name && !reused.contains($0.id) }),
+                   reused.insert(one.id).inserted {
+                    old = one
+                    fresh[i].id = one.id
                 }
                 if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
-            }
-            // The TURN account chosen here is remembered by the link, and a link may come anew for the same server: a relay's
-            // is often encrypted afresh each time.
-            let earlier = Dictionary(sent.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for new in fresh {
-                guard let old = earlier[new.id], old.link != new.link else { continue }
-                VKAccountChoice.set(VKAccountChoice.slot(for: old), for: new)
-                MAXAccountChoice.set(MAXAccountChoice.slot(for: old), for: new)
             }
             // An auto-select group keeps the check for freezing servers switched on here.
             let checked = Set(sent.filter(\.stallCheck).map(\.id))
@@ -836,6 +829,7 @@ final class ProfileStore: ObservableObject {
 
     /// Replaces everything at once (restoring a backup).
     func replaceAll(database: ProfileDatabase, settings newSettings: VPNSettings) {
+        TurnChoice.replace(db.profiles, with: database.profiles)
         db = database
         settings = newSettings
         saveSettings()

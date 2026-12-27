@@ -83,6 +83,16 @@ func TestUpdateKeepsAccount(t *testing.T) {
 			t.Errorf("%s moved from max to %q", kind, p.Account)
 		}
 	}
+	// So does one whose link names another service by now.
+	for _, was := range []string{"teams", "vk", "max"} {
+		for _, now := range []string{"teams", "vk", "max"} {
+			old, fresh := before["qwdtt"], before["qwdtt"]
+			old.Account, old.AccountAssumed, fresh.Account, fresh.AccountAssumed = was, false, now, false
+			if p := kept(t, fresh, old); p.Account != was {
+				t.Errorf("the update moved %s to %s", was, p.Account)
+			}
+		}
+	}
 	named, _ := ParseLink(mrttEncrypt("connect?v=2&host=203.0.113.7&peer=46000&password=pw1&max=1"))
 	if p := kept(t, named, before["mrtt"]); named.AccountAssumed || p.Account != "max" {
 		t.Errorf("a link that names MAX: %v %q", named.AccountAssumed, p.Account)

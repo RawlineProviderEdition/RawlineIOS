@@ -33,8 +33,8 @@ enum TurnService: String, Identifiable {
 }
 
 /// Where a server takes its TURN from: what its profile says, Teams' guest calls, or an account of the lab. Kept
-/// by the server's link, so a subscription's update leaves it, and apart from the server, so neither a link nor a
-/// QR code carries it.
+/// by the server's id, which a subscription's update keeps, and apart from the server, so neither a link nor a
+/// QR code carries it and two copies of one server have a choice each.
 enum TurnChoice: Hashable {
     case profile, teams, first(Int), second(Int)
 
@@ -69,6 +69,21 @@ enum TurnChoice: Hashable {
         }
         VKAccountChoice.set(first, for: profile)
         MAXAccountChoice.set(second, for: profile)
+    }
+
+    /// The choices of the servers there are, each by its server's id (ChoiceKeys).
+    static func settle(_ profiles: [StoredProfile]) {
+        let servers = profiles.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        VKAccountChoice.change { ChoiceKeys.byServer($0, servers: servers) }
+        MAXAccountChoice.change { ChoiceKeys.byServer($0, servers: servers) }
+    }
+
+    /// A restored backup brings the same servers under new ids.
+    static func replace(_ old: [StoredProfile], with new: [StoredProfile]) {
+        let was = old.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        let now = new.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        VKAccountChoice.change { ChoiceKeys.replaced($0, old: was, new: now) }
+        MAXAccountChoice.change { ChoiceKeys.replaced($0, old: was, new: now) }
     }
 
     /// What the server will really run on. A profile that names no source of its own runs on Teams; one that

@@ -270,6 +270,10 @@ jobs:
         run: |
           swiftc App/RuleCopyName.swift tests/rule-copy/main.swift -o "$RUNNER_TEMP/rule-copy"
           "$RUNNER_TEMP/rule-copy"
+      - name: Copies of a server have a TURN choice each
+        run: |
+          swiftc App/ChoiceKeys.swift tests/choice-keys/main.swift -o "$RUNNER_TEMP/choice-keys"
+          "$RUNNER_TEMP/choice-keys"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

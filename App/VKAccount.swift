@@ -184,12 +184,14 @@ enum VKAccountChoice {
     private static let key = "vk-account-choice"
 
     static func slot(for profile: StoredProfile) -> Int? {
-        (UserDefaults.standard.dictionary(forKey: key)?[choiceKey(profile)] as? Int)
+        let all = UserDefaults.standard.dictionary(forKey: key)
+        // The link is the key of earlier versions, until the store has moved it (TurnChoice.settle).
+        return (all?[profile.id.uuidString] ?? profile.link.flatMap { all?[$0] }) as? Int
     }
 
     static func set(_ slot: Int?, for profile: StoredProfile) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        all[choiceKey(profile)] = slot
+        all[profile.id.uuidString] = slot
         UserDefaults.standard.set(all, forKey: key)
     }
 
@@ -199,7 +201,7 @@ enum VKAccountChoice {
     /// The slot of a removed account for the servers that ran on it (TurnAccounts.remove).
     static func keep(_ slot: Int, for profiles: [StoredProfile]) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        for profile in profiles { all[choiceKey(profile)] = slot }
+        for profile in profiles { all[profile.id.uuidString] = slot }
         UserDefaults.standard.set(all, forKey: key)
     }
 
@@ -208,8 +210,11 @@ enum VKAccountChoice {
 
     static let teamsTypes: Set<String> = ["mrtt", "qwdtt", "wdttplus", "freeturn", "csqtt"]
 
-    /// By link, so a subscription update keeps the choice.
-    private static func choiceKey(_ profile: StoredProfile) -> String { profile.link ?? profile.id.uuidString }
+    static func change(_ change: ([String: Int]) -> [String: Int]) {
+        let all = (UserDefaults.standard.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Int }
+        let next = change(all)
+        if next != all { UserDefaults.standard.set(next, forKey: key) }
+    }
 
     @MainActor
     static func account(for profile: StoredProfile) async throws -> [String: String] {
