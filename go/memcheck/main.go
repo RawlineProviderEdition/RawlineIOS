@@ -73,6 +73,7 @@ type sample struct {
 	program    string         // memcheck of $SERVERS that has its library: all of that process counts
 	account    string         // the account its TURN is of
 	set        map[string]any // settings of the transport beside the link's
+	unread     bool           // nobody reads what is uploaded
 	seconds    int            // each stage takes so long, when 3 is too little for its speed
 }
 
@@ -204,8 +205,10 @@ func samples(dir, pin string, port int) []sample {
 		{name: "masque h3", link: masque("h3"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{3}})},
 		{name: "masque h2", link: masque("h2"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{2}})},
 		{name: "xhttp h2 packet-up", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh)},
+		{name: "xhttp h2 packet-up, upload unread", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh), unread: true},
 		{name: "xhttp h2 stream-up", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 stream-one", link: base + "&type=xhttp&path=%2Fx&mode=stream-one", xray: vless("xhttp", xh)},
+		{name: "xhttp h3, upload unread", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3"), unread: true},
 		{name: "xhttp h3", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
 		{name: "vless grpc", link: base + "&type=grpc&serviceName=g", xray: vless("grpc", map[string]any{"grpcSettings": map[string]any{"serviceName": "g"}}, "h2")},
 		{name: "auto-select 30 raw", link: base, xray: vless("raw", nil), group: 30},
@@ -314,7 +317,7 @@ func certificate(dir string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// origin sends without an end on GET and swallows a POST.
+// origin sends without an end on GET and swallows a POST, except one to /unread, which nobody reads.
 func origin(addr string) {
 	go func() {
 		c := must(net.ListenPacket("udp", addr))
@@ -327,6 +330,9 @@ func origin(addr string) {
 	}()
 	block := make([]byte, 64<<10)
 	_ = http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/unread" {
+			select {}
+		}
 		if r.Method == http.MethodPost {
 			n, _ := io.Copy(io.Discard, r.Body)
 			fmt.Fprint(w, n)
@@ -722,13 +728,17 @@ func client(s sample, originAddr string, mixedPort int) error {
 	time.Sleep(wait)
 	downRate := float64(down.Load()) * 8 / time.Since(began).Seconds() / 1e6
 	began = time.Now()
+	path := "/"
+	if s.unread {
+		path = "/unread"
+	}
 	for range 6 {
 		go func() {
 			c, _, err := get()
 			if err != nil {
 				return
 			}
-			fmt.Fprintf(c, "POST / HTTP/1.1\r\nHost: o\r\nContent-Length: 100000000000\r\n\r\n")
+			fmt.Fprintf(c, "POST "+path+" HTTP/1.1\r\nHost: o\r\nContent-Length: 100000000000\r\n\r\n")
 			block := make([]byte, 32<<10)
 			for {
 				n, err := c.Write(block)
@@ -828,7 +838,7 @@ func main() {
 	slots := make(chan struct{}, envInt("PARALLEL", 3))
 	turns, parts := map[string]*sync.Mutex{}, map[string]int{}
 	for i, s := range samples(dir, pin, 0) {
-		if only := os.Getenv("ONLY"); only != "" && !strings.Contains(s.name, only) {
+		if only := os.Getenv("ONLY"); only != "" && s.name != only && (os.Getenv("EXACT") != "" || !strings.Contains(s.name, only)) {
 			continue
 		}
 		// What takes turns stays on one runner.
@@ -873,7 +883,7 @@ func main() {
 // why runs a sample that failed once more with everything said, and prints how that began.
 func why(s sample) {
 	c := exec.Command(self)
-	c.Env = append(os.Environ(), "LOG=debug", "ONLY="+s.name, "PART=0", "PARTS=1")
+	c.Env = append(os.Environ(), "LOG=debug", "ONLY="+s.name, "EXACT=1", "PART=0", "PARTS=1")
 	said := &firstLines{}
 	c.Stdout, c.Stderr = said, said
 	_ = c.Run()

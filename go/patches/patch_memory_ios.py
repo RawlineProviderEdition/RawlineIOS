@@ -30,6 +30,7 @@ UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
 LOCAL, LOCAL_FAST = 16 * KB, 128 * KB         # between the core and an app of the same device
 SCRATCH = 16 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
+UPLOAD_SENT = 2 * MB    # XHTTP packet-up: the POSTs of one connection the server has not answered yet
 
 # A netstack inside the process (gVisor): it offers the server half of what is free.
 # A paused download holds the default; the rest comes as it is read (gVisor's own rule).
@@ -312,6 +313,15 @@ def xray(core: Path):
             "\treturn &RangeConfig{\n"
             f"\t\tFrom: min(c.ScMaxEachPostBytes.From, {UPLOAD_POST}),\n"
             f"\t\tTo:   min(c.ScMaxEachPostBytes.To, {UPLOAD_POST}),\n\t}}\n")
+    # A POST is held until its answer, and the next one did not wait for that: a server whose own destination reads
+    # nothing took the whole upload into the memory of both. A server's small posts get as many more.
+    dialer = transport / "splithttp/dialer.go"
+    replace(dialer, "\txmuxClient.hold()\n\tgo func() {\n\t\tvar seq int64\n",
+            f"\txmuxClient.hold()\n\tunanswered := make(chan struct{{}}, max(4, {UPLOAD_SENT}/maxUploadSize)) // RawlineIOS\n"
+            "\tgo func() {\n\t\tvar seq int64\n")
+    replace(dialer, "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n",
+            "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tunanswered <- struct{}{}\n"
+            "\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n\t\t\t\t\tdefer func() { <-unanswered }()\n")
     # A UDP flow lasts as long as its SOCKS connection, which says nothing more: each side waited for that with 8 KB.
     quiet = "io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{%s}, make([]byte, 64))"
     replace(core / ".rawline/xray-core/proxy/socks/server.go", "io.Copy(buf.DiscardBytes, conn)", quiet % "conn")
