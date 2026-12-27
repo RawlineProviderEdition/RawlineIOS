@@ -666,7 +666,12 @@ func client(s sample, originAddr string, mixedPort int) error {
 			case <-stop:
 				return
 			case <-time.After(100 * time.Millisecond):
-				peaks = append(peaks, held())
+				now := held()
+				if os.Getenv("HEAP") != "" && now > peakOf(&peaks)+1<<20 {
+					detail(s.name, "new peak")
+					heap(".peak")
+				}
+				peaks = append(peaks, now)
 				if n := len(peaks); os.Getenv("DETAIL") == "2" && n%10 == 0 {
 					detail(s.name, fmt.Sprint(n/10, " s"))
 				}

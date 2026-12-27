@@ -41,15 +41,6 @@ def edit(rel: Path, s: str) -> str:
         assert s.count(before) == 1, "csqtt_bridge.go child owner changed"
         s = s.replace(before, "closeChildOwner, ownerErr := ownCSQTTCommand(command)")
         s = carrierpatch.drop_unused_imports(s)
-    if rel.as_posix() == "internal/csqtt/config.go" and "isFeature" not in s:
-        # A 2.6.0 server names what else it can do after the workers (":keep-v1:call-v1:rtp-v1:ice-v1"), and the bridge
-        # took that for a broken configuration.
-        before = '\tparts := strings.Split(raw, ":")\n\tif len(parts) == 6 && strings.HasPrefix(parts[5], "workers=") {\n'
-        assert s.count(before) == 1, "csqtt ParseTunnelConfig changed"
-        s = s.replace(before, '\tparts := strings.Split(raw, ":")\n\tfor len(parts) > 5 && isFeature.MatchString(parts[len(parts)-1]) {\n'
-                      '\t\tparts = parts[:len(parts)-1]\n\t}\n' + before.split("\n", 1)[1])
-        assert '"regexp"' in s, "csqtt config.go imports changed"
-        s += "\nvar isFeature = regexp.MustCompile(`^[a-z]+-v[0-9]+$`)\n"
     if rel.name == "group.go" and "lastRefreshFailure = time.Now()" not in s:
         # Rawline 8b1297d7 reads the time of the last failed refresh but never sets it (MRTT 7aeedca does).
         for before, after in (

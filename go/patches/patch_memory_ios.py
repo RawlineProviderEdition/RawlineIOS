@@ -30,7 +30,7 @@ UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
 LOCAL, LOCAL_FAST = 16 * KB, 128 * KB         # between the core and an app of the same device
 SCRATCH = 16 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
-UPLOAD_SENT = 2 * MB    # XHTTP packet-up: the POSTs the server has not answered yet, of all connections together
+UPLOAD_SENT = 1 * MB    # XHTTP packet-up: the POSTs the server has not answered yet, of all connections together
 UPLOAD_OWN = 512 * KB   # and beside them those of each connection, so that one that hangs does not stop the rest
 S3_FILE = 512 * KB      # S3 Bypass: one file up
 S3_AHEAD = 2 * MB       # and the files on their way, up and down each
@@ -1216,7 +1216,14 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
 	return a, b
 }
 """)
-    # And it had no end: an upload faster than the call waited in it whole. FreeTurn has a limit there too.
+    # And it had no end: an upload faster than the call waited in it whole. FreeTurn had 256 KB there, for each of up to
+    # 48 streams and 4 MB before them; MRTT 64 KB and 128 packets for each of a hundred.
+    relay = carriers / "freeturn/internal/proxy/udprelay"
+    replace(relay / "loop.go", "pipeBufLimit = 256 << 10", f"pipeBufLimit = {32 * KB}")
+    replace(relay / "loop.go", "connutil.LimitedAsyncPacketPipe(pipeBufLimit)", "connutil.LossyPacketPipe(pipeBufLimit)")
+    replace(relay / "listener.go", "const inboundQueueCap = 2000", "const inboundQueueCap = 512")
+    replace(carriers / "mrtt/dtls_pipe.go", "const dtlsPipeLimit = 64 << 10", f"const dtlsPipeLimit = {32 * KB}")
+    replace(carriers / "mrtt/session.go", "\tworkerSendBuf      = 128\n", "\tworkerSendBuf      = 32\n")
     for path, count in (("qwdtt/session.go", 2), ("wdttplus/session.go", 1)):
         replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LossyPacketPipe({64 * KB})", count)
     # 64 KB to read packets with that the relays make no larger than 1.7 KB.
