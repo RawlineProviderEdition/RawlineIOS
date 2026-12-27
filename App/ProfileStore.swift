@@ -365,6 +365,14 @@ final class ProfileStore: ObservableObject {
                 }
                 if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
             }
+            // The TURN account chosen here is remembered by the link, and a link may come anew for the same server: a relay's
+            // is often encrypted afresh each time.
+            let earlier = Dictionary(sent.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for new in fresh {
+                guard let old = earlier[new.id], old.link != new.link else { continue }
+                VKAccountChoice.set(VKAccountChoice.slot(for: old), for: new)
+                MAXAccountChoice.set(MAXAccountChoice.slot(for: old), for: new)
+            }
             // An auto-select group keeps the check for freezing servers switched on here.
             let checked = Set(sent.filter(\.stallCheck).map(\.id))
             for i in fresh.indices where fresh[i].type == "urltest" && checked.contains(fresh[i].id) {
