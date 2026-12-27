@@ -44,6 +44,8 @@ type Profile struct {
 
 	// Account: the profile runs on a bound account ("vk"), which the app adds when it connects.
 	Account string `json:"account,omitempty"`
+	// AccountAssumed: the link named none, the account is the relay import defaults' (relayAccount).
+	AccountAssumed bool `json:"account_assumed,omitempty"`
 	// The accounts this server is tested on; only the app's requests for a test carry them (buildProbeConfig).
 	TestVK  *VKAccount  `json:"test_vk_account,omitempty"`
 	TestMAX *MAXAccount `json:"test_max_account,omitempty"`

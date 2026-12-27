@@ -80,10 +80,24 @@ enum TurnChoice: Hashable {
         guard choice == .profile, !profile.isGroup else { return choice }
         switch own(profile) {
         case "teams": return .teams
-        case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? .teams
-        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? .teams
+        case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? removed("vk").map { TurnChoice.first($0) } ?? .teams
+        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? removed("max").map { TurnChoice.second($0) } ?? .teams
         default: return .profile
         }
+    }
+
+    private static let removedKey = "turn-accounts-removed"
+
+    /// The slot of the last account of a service that was here and is not: a server added later that asks for the
+    /// service says so too, instead of running on Teams.
+    static func removed(_ account: String) -> Int? {
+        UserDefaults.standard.dictionary(forKey: removedKey)?[account] as? Int
+    }
+
+    static func setRemoved(_ account: String, slot: Int) {
+        var all = UserDefaults.standard.dictionary(forKey: removedKey) ?? [:]
+        all[account] = slot
+        UserDefaults.standard.set(all, forKey: removedKey)
     }
 
     /// The account chosen for a server is not on this device any more.
@@ -267,11 +281,17 @@ enum TurnAccounts {
         case .profile, .teams: break
         case .first(let slot):
             let done = VKAccountStore.slot(slot).unlink()
-            if done, VKAccountStore.linked.isEmpty { VKAccountChoice.keep(slot, for: following("vk")) }
+            if done, VKAccountStore.linked.isEmpty {
+                VKAccountChoice.keep(slot, for: following("vk"))
+                TurnChoice.setRemoved("vk", slot: slot)
+            }
             AccountEvents.shared.removed(done)
         case .second(let slot):
             let done = MAXAccountStore.shared.unlink(slot: slot)
-            if done, MAXAccountStore.shared.linkedSlots.isEmpty { MAXAccountChoice.keep(slot, for: following("max")) }
+            if done, MAXAccountStore.shared.linkedSlots.isEmpty {
+                MAXAccountChoice.keep(slot, for: following("max"))
+                TurnChoice.setRemoved("max", slot: slot)
+            }
             AccountEvents.shared.removed(done)
         }
     }

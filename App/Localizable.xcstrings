@@ -111,6 +111,16 @@
         }
       }
     },
+    "Аккаунт MAX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MAX account"
+          }
+        }
+      }
+    },
     "Аккаунт VK": {
       "localizations": {
         "en": {

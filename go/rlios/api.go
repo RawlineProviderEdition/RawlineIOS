@@ -200,7 +200,7 @@ func ProfileWithCarrier(profileJSON, name, carrierJSON string) (string, error) {
 			}
 		case "freeturn":
 			if provider, _ := formPath(carrier, "core.provider"); provider == "direct" {
-				profile.Account, profile.Note = "", ""
+				profile.Account, profile.AccountAssumed, profile.Note = "", false, ""
 			} else if profile.Account == "" {
 				profile.Account = relayAccount("freeturn")
 			}

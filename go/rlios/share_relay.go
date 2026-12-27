@@ -63,12 +63,14 @@ func storedRelay(obj map[string]any) (p Profile, ok bool, err error) {
 	if err != nil {
 		return Profile{}, true, err
 	}
-	// The choice between VK Teams and the VK account, where the transport has one.
-	if teams, given := obj["prefer_teams"].(bool); given && p.Type != "mrtt" && turnKinds[p.Type] {
-		if teams {
-			p.Account = "teams"
-		} else if p.Account != "" {
-			p.Account = "vk"
+	// The choice between VK Teams, the VK account and the MAX one, where the transport has one.
+	if teams, given := obj["prefer_teams"].(bool); p.Type != "mrtt" && turnKinds[p.Type] {
+		if max, _ := obj["prefer_max"].(bool); max || str(obj["prefer_teams"]) == "max" {
+			p.Account, p.AccountAssumed = "max", false
+		} else if given && teams {
+			p.Account, p.AccountAssumed = "teams", false
+		} else if given && p.Account != "" {
+			p.Account, p.AccountAssumed = "vk", false
 		}
 	}
 	p.Supported = p.Carrier == nil || carrierLinked(p.Type)

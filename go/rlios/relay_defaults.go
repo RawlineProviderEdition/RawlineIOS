@@ -67,8 +67,11 @@ func relayInt(kind, key string, builtin, low, high int) int {
 }
 
 // relayAccount is the account a relay profile without hashes runs on: VK Teams (no account) unless the
-// user prefers the bound VK account.
+// user prefers the bound VK account (false) or the MAX one ("max").
 func relayAccount(kind string) string {
+	if relayString(kind, "prefer_teams", "") == "max" {
+		return "max"
+	}
 	if relayBool(kind, "prefer_teams", true) {
 		return "teams"
 	}

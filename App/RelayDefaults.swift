@@ -29,7 +29,8 @@ enum RelayDefaults {
     private static let captcha = [Option(value: "auto", label: "Автоматически, с окном браузера при неудаче"), Option(value: "wv", label: "Окно браузера"),
                                   Option(value: "rjs", label: "Автоматически")]
     private static let srtp = [Option(value: "auto", label: "Автоматически"), Option(value: "wrap", label: "WRAP-SRTP"), Option(value: "dtls", label: "DTLS-SRTP")]
-    private static let teams = [Option(value: false, label: "Аккаунт VK"), Option(value: true, label: "VK Teams (без аккаунта)")]
+    private static let teams = [Option(value: false, label: "Аккаунт VK"), Option(value: "max", label: "Аккаунт MAX"),
+                                Option(value: true, label: "VK Teams (без аккаунта)")]
 
     private static func numbers(_ key: String, _ title: String, _ values: [Int], _ builtin: Int, _ hint: String = "") -> Field {
         Field(key: key, title: title, options: values.map { Option(value: $0, label: String($0)) }, builtin: builtin, hint: hint)
@@ -122,7 +123,7 @@ enum RelayDefaults {
         // JSON gives NSNumber for flags: read each value as the type the field holds before comparing.
         let raw = stored()[kind]?[field.key]
         let v: AnyHashable?
-        if field.builtin.base is Bool { v = (raw as? Bool).map(AnyHashable.init) }
+        if field.builtin.base is Bool { v = (raw as? Bool).map(AnyHashable.init) ?? (raw as? String).map(AnyHashable.init) }
         else if field.builtin.base is Int { v = (raw as? Int).map(AnyHashable.init) } else { v = (raw as? String).map(AnyHashable.init) }
         if let v, let hit = field.options.first(where: { $0.value == v }) { return hit.value }
         return field.builtin
