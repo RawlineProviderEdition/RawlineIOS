@@ -770,6 +770,9 @@ func client(s sample, originAddr string, mixedPort int) error {
 	fmt.Printf("%-22s idle %5.1f  %d paused %5.1f  peak %5.1f MB   down %6.0f up %6.0f Mbit/s  udp %2d/%d  %s\n",
 		s.name, mb(idle), stalled, mb(paused), mb(peak), downRate, upRate, answered.Load(), flows, verdict)
 	stopPhone()
+	if verdict == "STALLED" {
+		fmt.Printf("--- %s stalled: down %d, up %d bytes, %d goroutines; the transport said:\n%s\n---\n", s.name, down.Load(), up.Load(), runtime.NumGoroutine(), transportSaid)
+	}
 	if verdict != "ok" {
 		os.Exit(1)
 	}
