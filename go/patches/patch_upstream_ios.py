@@ -67,7 +67,7 @@ def app_captcha(stage: Path, client: Path):
 def mrtt_hook(stage: Path, client: Path):
     """Rawline's own MRTT launch (-config, in-process IPv4 stack behind loopback SOCKS5, bound account TURN):
     script/prepare_mrtt.py of the Rawline commit RawlineMobile's scripts/build_mrtt.sh pins, whose checkout
-    RLIOS_MRTT_RAWLINE names. Before it, MRTT's own work on its memory (its commits f0c4f37 and d4bfe99, after 2.7):
+    RLIOS_MRTT_RAWLINE names. Before it, MRTT's own work on its memory (its commits f0c4f37 and 8c5323f, after 2.7):
     goes away with the first release that has it."""
     import os
     patch = Path(__file__).resolve().parent / "mrtt" / "less_memory.patch"

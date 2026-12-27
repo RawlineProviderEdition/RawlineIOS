@@ -1,5 +1,5 @@
 diff --git a/go_client/dispatcher.go b/go_client/dispatcher.go
-index 19c5595..9d14733 100644
+index 19c5595..6900708 100644
 --- a/go_client/dispatcher.go
 +++ b/go_client/dispatcher.go
 @@ -39,6 +39,13 @@ const (
@@ -16,7 +16,7 @@ index 19c5595..9d14733 100644
  	// maxDwellMS — сколько максимум миллисекунд подряд пакеты одного клиента
  	// идут через один и тот же worker, даже если chunk по счётчику ещё не
  	// закончился. Подстраховка на случай, если конкретный relay начал тормозить:
-@@ -84,10 +91,46 @@ type WorkerSlot struct {
+@@ -84,10 +91,48 @@ type WorkerSlot struct {
  	ID     int
  	SendCh chan []byte
  	PrioCh chan []byte
@@ -52,7 +52,9 @@ index 19c5595..9d14733 100644
 +		case p := <-w.PrioCh:
 +			putPktBuf(p)
 +		case p := <-w.SendCh:
-+			w.queued.Add(-1)
++			if w.queued != nil {
++				w.queued.Add(-1)
++			}
 +			putPktBuf(p)
 +		default:
 +			return
@@ -63,7 +65,7 @@ index 19c5595..9d14733 100644
  // suspectLoad больше любой настоящей очереди: такой поток берут, только когда
  // подозрительны все.
  const suspectLoad = 1 << 20
-@@ -133,6 +176,7 @@ type Dispatcher struct {
+@@ -133,6 +178,7 @@ type Dispatcher struct {
  	pinner           flowPinner // мелкие UDP-потоки → один воркер (только rawtun), см. flow_pin.go
  	mu               sync.Mutex
  	workers          []*WorkerSlot
@@ -71,7 +73,7 @@ index 19c5595..9d14733 100644
  	rrIndex          int
  	rrCount          int   // сколько пакетов отправлено в текущий worker в рамках текущего chunk'а
  	lastPktTime      int64 // монотонное время последнего пакета, мс
-@@ -443,8 +487,7 @@ func (d *Dispatcher) dispatchPacket(buf []byte) {
+@@ -443,8 +489,7 @@ func (d *Dispatcher) dispatchPacket(buf []byte) {
  
  	// Пробуем текущий worker (chunk affinity)
  	w := d.workers[idx]
@@ -81,7 +83,7 @@ index 19c5595..9d14733 100644
  		sent = true
  		d.rrCount++
  		if d.rrCount >= chunk {
-@@ -452,22 +495,18 @@ func (d *Dispatcher) dispatchPacket(buf []byte) {
+@@ -452,22 +497,18 @@ func (d *Dispatcher) dispatchPacket(buf []byte) {
  			d.rrCount = 0
  			d.chunkStartTs = now
  		}
@@ -483,7 +485,7 @@ index 0000000..0afbee1
 +
 +func (c *turnStreamConn) WriteTo(p []byte, _ net.Addr) (int, error) { return c.Write(p) }
 diff --git a/go_client/session.go b/go_client/session.go
-index 854d1b9..e615c86 100644
+index 854d1b9..9d70f81 100644
 --- a/go_client/session.go
 +++ b/go_client/session.go
 @@ -25,7 +25,9 @@ const (
@@ -584,7 +586,7 @@ index 854d1b9..e615c86 100644
  
  	// Глобальный rate-limit на сам момент TURN Allocate (не только на старт
  	// горутины воркера, см. workerDelay в group.go) — не более одной новой
-@@ -264,31 +261,40 @@ func RunSession(
+@@ -264,31 +261,32 @@ func RunSession(
  		}
  		return false, fmt.Errorf("TURN Allocate: %w", err)
  	}
@@ -618,18 +620,11 @@ index 854d1b9..e615c86 100644
 -			case <-t.C:
 -				tc.SendBindingRequest()
 -			}
+-		}
+-	}()
 +	// Keepalive (TURN binding request). A timer: a goroutine of its own would
 +	// sleep in every session.
-+	var poll *time.Timer
-+	poll = time.AfterFunc(time.Hour, func() {
-+		_, _ = tc.SendBindingRequest()
-+		if sessCtx.Err() == nil {
-+			poll.Reset(turnPollInterval)
- 		}
--	}()
-+	})
-+	defer poll.Stop()
-+	poll.Reset(turnPollInterval)
++	defer pollEvery(turnPollInterval, func() { _, _ = tc.SendBindingRequest() })()
 +
 +	// While the session is being set up nothing has to be said to the server:
 +	// release whoever waits for the TURN server or for a stalled socket.
@@ -642,7 +637,7 @@ index 854d1b9..e615c86 100644
  
  	useWrap := len(tp.WrapKey) == wrapKeyLen
  
-@@ -305,7 +311,7 @@ func RunSession(
+@@ -305,7 +303,7 @@ func RunSession(
  			return false, fmt.Errorf("RTP-obfs state: %w", obfsErr)
  		}
  		wrapped := &obfsDirectConn{
@@ -651,7 +646,7 @@ index 854d1b9..e615c86 100644
  			peer:       peer,
  			wrapKey:    tp.WrapKey,
  			cfg:        obfsCfg,
-@@ -318,103 +324,11 @@ func RunSession(
+@@ -318,103 +316,11 @@ func RunSession(
  		log.Printf("[ВОРКЕР #%d] [ПРЯМОЙ] Без DTLS, только RTP-obfs AEAD ✓", sessionID)
  	} else {
  		// ─── Классический режим: DTLS поверх RTP-obfs (обратная совместимость) ───
@@ -758,7 +753,7 @@ index 854d1b9..e615c86 100644
  		// DTLS с поддержкой Connection ID (без SNI)
  		cert, err := selfsign.GenerateSelfSigned()
  		if err != nil {
-@@ -438,10 +352,11 @@ func RunSession(
+@@ -438,10 +344,11 @@ func RunSession(
  			FlightInterval:        dtlsFlightInterval,
  			// The default window of 64 drops packets that a relay delivers late.
  			ReplayProtectionWindow: 1024,
@@ -771,7 +766,7 @@ index 854d1b9..e615c86 100644
  		if err != nil {
  			<-handshakeSem
  			return false, fmt.Errorf("DTLS клиент: %w", err)
-@@ -449,7 +364,12 @@ func RunSession(
+@@ -449,7 +356,12 @@ func RunSession(
  
  		hctx, hcancel := context.WithTimeout(sessCtx, dtlsHandshakeTimeout)
  		log.Printf("[ВОРКЕР #%d] [DTLS] Рукопожатие (Handshake)...", sessionID)
@@ -784,7 +779,7 @@ index 854d1b9..e615c86 100644
  		hcancel()
  		<-handshakeSem // RELEASE SEMAPHORE IMMEDIATELY AFTER HANDSHAKE
  
-@@ -468,8 +388,13 @@ func RunSession(
+@@ -468,8 +380,13 @@ func RunSession(
  	}
  	defer activeConn.Close()
  
@@ -798,7 +793,7 @@ index 854d1b9..e615c86 100644
  		_ = activeConn.SetDeadline(time.Now())
  		close(deadlineApplied)
  	})
-@@ -489,6 +414,7 @@ func RunSession(
+@@ -489,6 +406,7 @@ func RunSession(
  				if !stopConn() {
  					<-deadlineApplied
  				}
@@ -806,7 +801,7 @@ index 854d1b9..e615c86 100644
  				closeRawWorker(activeConn, deviceID)
  			}
  			return false, err
-@@ -543,6 +469,7 @@ func RunSession(
+@@ -543,6 +461,7 @@ func RunSession(
  	// Регистрация в диспетчере
  	slot := &WorkerSlot{
  		ID:     sessionID,
@@ -814,7 +809,7 @@ index 854d1b9..e615c86 100644
  		SendCh: make(chan []byte, workerSendBuf),
  		PrioCh: make(chan []byte, prioBuf),
  	}
-@@ -552,58 +479,10 @@ func RunSession(
+@@ -552,58 +471,10 @@ func RunSession(
  
  	// Proxy activeConn ↔ Dispatcher
  	var proxyWg sync.WaitGroup
@@ -874,7 +869,7 @@ index 854d1b9..e615c86 100644
  
  	// Writer: dispatcher → activeConn. PrioCh (мелкие пакеты/ACK) всегда
  	// проверяется первым, минуя SendCh с обычными данными — иначе ACK может
-@@ -611,25 +490,6 @@ func RunSession(
+@@ -611,25 +482,6 @@ func RunSession(
  	go func() {
  		defer proxyWg.Done()
  		defer sessCancel()
@@ -900,7 +895,7 @@ index 854d1b9..e615c86 100644
  		for {
  			var pkt []byte
  			var ok bool
-@@ -641,6 +501,7 @@ func RunSession(
+@@ -641,6 +493,7 @@ func RunSession(
  					return
  				case pkt, ok = <-slot.PrioCh:
  				case pkt, ok = <-slot.SendCh:
@@ -908,7 +903,7 @@ index 854d1b9..e615c86 100644
  				}
  			}
  			if !ok {
-@@ -677,7 +538,8 @@ func RunSession(
+@@ -677,7 +530,8 @@ func RunSession(
  	go func() {
  		defer proxyWg.Done()
  		defer sessCancel()
@@ -918,7 +913,7 @@ index 854d1b9..e615c86 100644
  		for {
  			_ = activeConn.SetReadDeadline(time.Now().Add(sessionReadTimeout))
  			if sessCtx.Err() != nil {
-@@ -717,12 +579,10 @@ func RunSession(
+@@ -717,12 +571,10 @@ func RunSession(
  				log.Printf("[ВОРКЕР #%d] [ДЕБАГ] Получен ПЕРВЫЙ пакет из соединения (%d байт)", sessionID, n)
  			}
  
@@ -933,7 +928,7 @@ index 854d1b9..e615c86 100644
  				return
  			default:
  				// ReturnCh полон — пакет дропается, но эта горутина не
-@@ -735,27 +595,27 @@ func RunSession(
+@@ -735,27 +587,27 @@ func RunSession(
  				// UDP-сокета ОС и терялись там, а не здесь. Один раз
  				// заполнившийся канал убивал весь дальнейший приём для этого
  				// воркера — select должен быть неблокирующим.
@@ -965,10 +960,40 @@ index 854d1b9..e615c86 100644
  	turnConnCloser.Close()
  	tc.Close()
  	log.Printf("[СЕССИЯ #%d] Завершена", sessionID)
-@@ -767,6 +627,53 @@ func RunSession(
+@@ -767,6 +619,83 @@ func RunSession(
  	return configDelivered, nil
  }
  
++// pollEvery calls f again and again, the interval after each call has ended.
++// Once stop returns, no further call begins; one that is running is not awaited.
++func pollEvery(interval time.Duration, f func()) (stop func()) {
++	var mu sync.Mutex
++	var stopped bool
++	var timer *time.Timer
++	mu.Lock()
++	defer mu.Unlock()
++	timer = time.AfterFunc(interval, func() {
++		mu.Lock()
++		ended := stopped
++		mu.Unlock()
++		if ended {
++			return
++		}
++		f()
++		mu.Lock()
++		defer mu.Unlock()
++		if !stopped {
++			timer.Reset(interval)
++		}
++	})
++	return func() {
++		mu.Lock()
++		defer mu.Unlock()
++		stopped = true
++		timer.Stop()
++	}
++}
++
 +// superviseWorker следит за живым потоком, пока сессия не закончится: раз в секунду решает,
 +// пора ли послать keepalive и отвечает ли ещё сервер.
 +//
@@ -1019,7 +1044,7 @@ index 854d1b9..e615c86 100644
  // closeRawWorker прощается с сервером. Пакет может потеряться, поэтому без ответа
  // он уходит до трёх раз.
  func closeRawWorker(conn net.Conn, deviceID string) {
-@@ -863,15 +770,15 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
+@@ -863,15 +792,15 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
  	})
  	defer stop()
  
@@ -1038,7 +1063,7 @@ index 854d1b9..e615c86 100644
  
  	if tp.NativeSRTP == "wrap" {
  		cfg, err := NewObfsConfig(tp.ObfsMode)
-@@ -882,7 +789,7 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
+@@ -882,7 +811,7 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
  		if err != nil {
  			return 0, err
  		}
@@ -1047,7 +1072,7 @@ index 854d1b9..e615c86 100644
  		if err := conn.handshakeFreshWrap(ctx); err != nil {
  			return 0, err
  		}
-@@ -892,84 +799,11 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
+@@ -892,84 +821,11 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
  		return time.Since(startPing).Milliseconds(), nil
  	}
  
@@ -1135,7 +1160,7 @@ index 854d1b9..e615c86 100644
  	cert, err := selfsign.GenerateSelfSigned()
  	if err != nil {
  		return 0, err
-@@ -985,15 +819,16 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
+@@ -985,15 +841,16 @@ func runPingAt(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, creds *Cr
  		FlightInterval:        dtlsFlightInterval,
  		// The default window of 64 drops packets that a relay delivers late.
  		ReplayProtectionWindow: 1024,

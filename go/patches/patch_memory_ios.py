@@ -1237,6 +1237,10 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     # 64 KB to read packets with that the relays make no larger than 1.7 KB.
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
     replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {4 * KB})")
+    # Over TCP a frame may be larger still. It is lost, as a network would lose it; Pion ends the allocation there.
+    replace(client.parent / "internal/proto/stun_conn.go", "\t\t\treturn 0, nil, errTURNFrameTooLarge\n", "\t\t\treturn s.ReadFrom(payload)\n")
+    replace(client.parent / "internal/proto/stun_conn.go",
+            "\terrTURNFrameTooLarge   = errors.New(\"TURN frame is larger than the supplied buffer\")\n", "")
     # Room for 1024 packets in every allocation, taken before the first one: 8 KB for each of a hundred.
     replace(client.parent / "internal/client/udp_conn.go", "maxReadQueueSize              = 1024", "maxReadQueueSize              = 256")
     # Three timers for each session, each a goroutine that slept between its turns: 300 of them for a hundred sessions.
