@@ -47,9 +47,8 @@ func textList(lines []string) []any {
 func fromStored(in map[string]any) (map[string]any, error) {
 	out := copyMap(in)
 	// An interface or a local address of the computer the profile came from.
-	for _, k := range []string{"bind_interface", "inet4_bind_address", "inet6_bind_address"} {
-		delete(out, k)
-	}
+	withoutBinds(out)
+	withoutWrappers(out)
 	for _, k := range []string{"stream_receive_window", "connection_receive_window"} {
 		if text, ok := out[k].(string); ok {
 			if n, err := strconv.ParseUint(strings.TrimSpace(text), 10, 63); err == nil {
@@ -64,7 +63,6 @@ func fromStored(in map[string]any) (map[string]any, error) {
 			delete(out, k)
 		}
 		if out["type"] == "openconnect" {
-			withoutWrappers(out)
 			storedOpenConnect(out)
 			break
 		}
@@ -276,14 +274,20 @@ func amneziaTexts(out map[string]any) {
 // withoutWrappers drops the programs an OpenConnect server would have the core start while it signs in: they are of the
 // computer the profile came from, and iOS starts none.
 func withoutWrappers(out map[string]any) {
-	for _, k := range []string{"csd", "hip", "tncc"} {
-		if check, ok := out[k].(map[string]any); ok && check["wrapper_path"] != nil {
-			check = copyMap(check)
-			if delete(check, "wrapper_path"); len(check) == 0 {
-				delete(out, k)
-			} else {
-				out[k] = check
-			}
+	for k, v := range out {
+		check, ok := v.(map[string]any)
+		if !ok || !foldIn(k, []string{"csd", "hip", "tncc"}) {
+			continue
+		}
+		had := len(check)
+		check = copyMap(check)
+		if deleteFold(check, "wrapper_path"); len(check) == had {
+			continue
+		}
+		if len(check) == 0 {
+			delete(out, k)
+		} else {
+			out[k] = check
 		}
 	}
 }
@@ -325,7 +329,7 @@ func xrayFromStored(in map[string]any) map[string]any {
 	}
 	stream = out["streamSettings"].(map[string]any)
 	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
-		if delete(sockopt, "interface"); len(sockopt) == 0 {
+		if deleteFold(sockopt, "interface"); len(sockopt) == 0 {
 			delete(stream, "sockopt")
 		}
 	}

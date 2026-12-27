@@ -60,6 +60,14 @@ var nativeSchemes = map[string]string{}
 // ParseText splits a pasted text, a QR payload or a subscription body into profiles. Base64
 // subscription bodies, sing-box JSON (one outbound or a full config) and line lists are accepted.
 func ParseText(text string) ([]Profile, error) {
+	profiles, err := parseText(text)
+	for i := range profiles {
+		profiles[i] = withoutForeignFiles(profiles[i])
+	}
+	return profiles, err
+}
+
+func parseText(text string) ([]Profile, error) {
 	text = strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if text == "" {
 		return nil, errors.New("empty input")
@@ -1387,7 +1395,7 @@ func parseJSON(text string) ([]Profile, error) {
 		if p, ok := ownProfile(obj); ok {
 			profiles = append(profiles, p)
 			continue
-		} else if _, own := obj["supported"].(bool); own && (obj["outbound"] != nil || obj["xray"] != nil || obj["carrier"] != nil || obj["members"] != nil) {
+		} else if _, own := obj["supported"].(bool); own && hasFold(obj, "outbound", "xray", "carrier", "members", "config") {
 			unread = errors.New("the profile holds something other than a server")
 			continue // its name and type alone would pass for a server
 		}

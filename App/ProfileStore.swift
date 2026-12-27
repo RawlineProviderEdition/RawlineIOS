@@ -175,6 +175,10 @@ final class ProfileStore: ObservableObject {
         persist()
         if !added.isEmpty { revealed = Revealed(group: place ?? "", home: false) }
         message = String(localized: "Добавлено профилей: \(added.count)")
+        // rlios' filesNote: the server named files of the device it came from.
+        if added.contains(where: { $0.note?.contains("file paths removed") == true }) {
+            message = String(localized: "Добавлено профилей: \(added.count). Пути к файлам сертификатов и ключей убраны: этих файлов здесь нет, вставьте их содержимое")
+        }
     }
 
     /// An HTTP proxy's link may carry parameters (?path=, ?security=…): the parser tells it from a subscription's.

@@ -351,6 +351,16 @@
         }
       }
     },
+    "Добавлено профилей: %lld. Пути к файлам сертификатов и ключей убраны: этих файлов здесь нет, вставьте их содержимое": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiles added: %lld. Paths to certificate and key files were removed: those files are not here, paste their contents"
+          }
+        }
+      }
+    },
     "Добавьте сервер на вкладке «Серверы»": {
       "localizations": {
         "en": {

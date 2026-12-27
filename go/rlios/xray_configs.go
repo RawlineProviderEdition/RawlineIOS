@@ -84,7 +84,7 @@ func xrayDialer(out map[string]any) string {
 func withoutDialer(out map[string]any) map[string]any {
 	out = copyMap(out)
 	delete(out, "tag")
-	delete(out, "proxySettings")
+	deleteFold(out, "proxySettings")
 	if stream, ok := out["streamSettings"].(map[string]any); ok {
 		out["streamSettings"] = streamWithoutDialer(stream)
 	}
@@ -97,7 +97,7 @@ func streamWithoutDialer(stream map[string]any) map[string]any {
 	stream = copyMap(stream)
 	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
 		sockopt = copyMap(sockopt)
-		delete(sockopt, "dialerProxy")
+		deleteFold(sockopt, "dialerProxy")
 		delete(sockopt, "domainStrategy") // would outrank the core's resolver
 		stream["sockopt"] = sockopt
 	}
