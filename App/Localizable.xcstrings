@@ -3350,6 +3350,66 @@
           }
         }
       }
+    },
+    "Создать подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate QUIC signature"
+          }
+        }
+      }
+    },
+    "Подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QUIC signature"
+          }
+        }
+      }
+    },
+    "Имитируемый домен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain to imitate"
+          }
+        }
+      }
+    },
+    "Не удалось создать подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not generate the QUIC signature"
+          }
+        }
+      }
+    },
+    "Создание…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generating…"
+          }
+        }
+      }
+    },
+    "Заполняет I1–I5 первыми пакетами QUIC, которые браузер отправил бы на указанный домен, чтобы рукопожатие выглядело как HTTP/3-соединение с ним. Создаётся на телефоне, ничего не отправляется.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fills I1 to I5 with the first QUIC packets a browser would send to the chosen domain, so the handshake looks like an HTTP/3 connection to it. Generated on the phone, nothing is sent."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

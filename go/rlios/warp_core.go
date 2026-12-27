@@ -101,6 +101,28 @@ func warpIdentityJSON(identity *mobile.WarpIdentity, err error) (string, error) 
 	return string(b), err
 }
 
+// QuicSignature is the JSON list of the first QUIC packets a browser would send to domain, in the form of AmneziaWG's I1
+// to I5. Nothing is sent.
+func QuicSignature(domain string) (string, error) {
+	packets, err := quicSignature(domain)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(packets)
+	return string(b), err
+}
+
+func quicSignature(domain string) (out []string, err error) {
+	packets, err := mobile.GenQuicSignature(domain)
+	if err != nil {
+		return nil, err
+	}
+	for packets.HasNext() {
+		out = append(out, packets.Next())
+	}
+	return out, nil
+}
+
 // WarpProfileJSON is a registered device as a profile: "wireguard", "amnezia" (the WireGuard device behind AmneziaWG's
 // junk packets) or "masque".
 func WarpProfileJSON(mode, identityJSON string) (string, error) {
@@ -109,12 +131,9 @@ func WarpProfileJSON(mode, identityJSON string) (string, error) {
 		return "", errors.New("WARP identity: " + err.Error())
 	}
 	if mode == "amnezia" {
-		packets, err := mobile.GenQuicSignature("www.cloudflare.com")
-		if err != nil {
+		var err error
+		if id.AmneziaPackets, err = quicSignature("www.cloudflare.com"); err != nil {
 			return "", err
-		}
-		for packets.HasNext() {
-			id.AmneziaPackets = append(id.AmneziaPackets, packets.Next())
 		}
 	}
 	p, err := WarpProfile(mode, id)

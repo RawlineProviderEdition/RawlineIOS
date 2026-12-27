@@ -1,3 +1,4 @@
+import RawlineCore
 import SwiftUI
 
 /// RawlineMobile's per-protocol profile screens (`ui/profile/*SettingsActivity`, `res/xml/*_preferences.xml`) over
@@ -15,7 +16,10 @@ struct ProfileFormFields: View {
                 let fields = section.fields.filter { ProtocolForms.visible($0, in: object, screen: screen) }
                 if !fields.isEmpty {
                     Section(section.title.isEmpty ? "Основное" : section.title) {
-                        ForEach(fields, id: \.key) { field in row(field, object, screen) }
+                        ForEach(fields, id: \.key) { field in
+                            if screen == "wireguard", field.key == "i1" { QuicSignatureRow(fill: sign) }
+                            row(field, object, screen)
+                        }
                     }.mobileRow()
                 }
             }
@@ -97,6 +101,17 @@ struct ProfileFormFields: View {
         if path == "tls.utls.fingerprint" {
             Self.set(&object, ["tls", "utls", "enabled"], newValue == nil ? nil : true)
         }
+        store(object)
+    }
+
+    /// I1 to I5 at once: the packets it has no more of leave their fields empty.
+    private func sign(_ packets: [String]) {
+        guard var object = Self.object(text), object["amnezia_wg"] != nil else { return }
+        for i in 0..<5 { Self.set(&object, ["amnezia_wg", "i\(i + 1)"], packets.indices.contains(i) ? packets[i] : nil) }
+        store(object)
+    }
+
+    private func store(_ object: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            let json = String(data: data, encoding: .utf8) {
             text = json
@@ -191,5 +206,56 @@ struct ProfileFormFields: View {
               let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else { return json }
         return text
+    }
+}
+
+/// RawlineMobile's amneziaQuicSignature: a browser's first QUIC packets to a domain, made here, as AmneziaWG's I1 to I5.
+private struct QuicSignatureRow: View {
+    /// Offered again next time.
+    private static var lastDomain = ""
+    let fill: ([String]) -> Void
+    @State private var asking = false
+    @State private var domain = ""
+    @State private var running = false
+    @State private var failed = false
+    @State private var problem = ""
+
+    var body: some View {
+        Button {
+            domain = Self.lastDomain
+            asking = true
+        } label: {
+            PrefLabel(title: String(localized: "Создать подпись QUIC"), summary: running ? String(localized: "Создание…")
+                : String(localized: "Заполняет I1–I5 первыми пакетами QUIC, которые браузер отправил бы на указанный домен, чтобы рукопожатие выглядело как HTTP/3-соединение с ним. Создаётся на телефоне, ничего не отправляется."),
+                lines: nil)
+        }
+        .buttonStyle(.plain)
+        .disabled(running)
+        .alert("Подпись QUIC", isPresented: $asking) {
+            TextField("Имитируемый домен", text: $domain)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Отмена", role: .cancel) {}
+            Button("OK", action: make)
+        }
+        .alert("Не удалось создать подпись QUIC", isPresented: $failed) {
+            Button("OK") {}
+        } message: { Text(verbatim: problem) }
+    }
+
+    private func make() {
+        let name = domain.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Self.lastDomain = name
+        running = true
+        Task {
+            let (json, error) = await Task.detached { () -> (String, String?) in
+                var error: NSError?
+                let json = RliosQuicSignature(name, &error)
+                return (json, error?.localizedDescription)
+            }.value
+            running = false
+            let packets = (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
+            if error == nil, !packets.isEmpty { fill(packets) } else { (problem, failed) = (error ?? "", true) }
+        }
     }
 }
