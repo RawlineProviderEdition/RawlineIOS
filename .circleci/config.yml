@@ -1,0 +1,300 @@
+version: 2.1
+
+executors:
+  linux-go:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+  mac-m4pro:
+    macos:
+      xcode: "27.1.0"
+    resource_class: m4pro.medium
+
+commands:
+  install-go-linux:
+    steps:
+      - run:
+          name: Install Go from core.properties
+          command: |
+            set -euo pipefail
+            eval "$(grep -v '^#' core.properties)"
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+            sudo rm -rf /usr/local/go
+            sudo tar -C /usr/local -xzf /tmp/go.tar.gz
+            rm -f /tmp/go.tar.gz
+            echo 'export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"' >> "$BASH_ENV"
+            /usr/local/go/bin/go version
+
+  install-go-macos:
+    steps:
+      - run:
+          name: Install Go from core.properties
+          command: |
+            set -euo pipefail
+            eval "$(grep -v '^#' core.properties)"
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz" -o /tmp/go.tar.gz
+            rm -rf /tmp/go-sdk && mkdir -p /tmp/go-sdk
+            tar -C /tmp/go-sdk -xzf /tmp/go.tar.gz
+            rm -f /tmp/go.tar.gz
+            echo 'export PATH="/tmp/go-sdk/go/bin:$HOME/go/bin:$PATH"' >> "$BASH_ENV"
+            /tmp/go-sdk/go/bin/go version
+
+  ensure-rustup:
+    steps:
+      - run:
+          name: Ensure rustup and cargo on PATH
+          command: |
+            set -euo pipefail
+            if [ -x "$HOME/.cargo/bin/rustup" ]; then
+              echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            elif ! command -v rustup >/dev/null 2>&1; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+              echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup --version
+
+jobs:
+  go-test:
+    executor: linux-go
+    steps:
+      - checkout
+      - install-go-linux
+      - run:
+          name: Go format, vet (linux + darwin/arm64), and unit tests
+          command: |
+            set -euo pipefail
+            cd go/rlios
+            test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+            go vet ./...
+            GOOS=darwin GOARCH=arm64 go vet ./...
+            go test -count=1 ./...
+
+  build-core:
+    executor: mac-m4pro
+    steps:
+      - checkout
+      - run:
+          name: Compute RawlineCore cache key
+          command: |
+            set -euo pipefail
+            find go/rlios go/patches scripts core.properties third_party -type f 2>/dev/null \
+              | sort | xargs shasum -a 256 > /tmp/core-inputs.sha256
+      - restore_cache:
+          keys:
+            - rawline-core-xcode27-{{ checksum "/tmp/core-inputs.sha256" }}
+      - install-go-macos
+      - restore_cache:
+          keys:
+            - go-mod-ios-{{ checksum "core.properties" }}
+            - go-mod-ios-
+      - run:
+          name: Build RawlineCore.xcframework
+          no_output_timeout: 45m
+          command: |
+            set -euo pipefail
+            if [ -d Frameworks/RawlineCore.xcframework ]; then
+              echo "Restored Frameworks/RawlineCore.xcframework from cache"
+              exit 0
+            fi
+            eval "$(grep -v '^#' core.properties)"
+            CORE_DIR="/tmp/Rawline-core"
+            rm -rf "$CORE_DIR"
+            git init -q "$CORE_DIR"
+            git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
+            git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
+            git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
+            go install "github.com/sagernet/gomobile/cmd/gomobile@${GOMOBILE_VERSION}"
+            go install "github.com/sagernet/gomobile/cmd/gobind@${GOMOBILE_VERSION}"
+            bash scripts/build_core_ios.sh "$CORE_DIR" "$PWD/Frameworks"
+            du -sh Frameworks/RawlineCore.xcframework/*/
+      - save_cache:
+          key: go-mod-ios-{{ checksum "core.properties" }}
+          paths:
+            - ~/go/pkg/mod
+      - save_cache:
+          key: rawline-core-xcode27-{{ checksum "/tmp/core-inputs.sha256" }}
+          paths:
+            - Frameworks/RawlineCore.xcframework
+      - persist_to_workspace:
+          root: .
+          paths:
+            - Frameworks/RawlineCore.xcframework
+
+  build-aivpn:
+    executor: mac-m4pro
+    steps:
+      - checkout
+      - run:
+          name: Compute AivpnCore cache key
+          command: |
+            set -euo pipefail
+            shasum -a 256 scripts/build_aivpn_ios.sh scripts/check_macho_align.py > /tmp/aivpn-inputs.sha256
+      - restore_cache:
+          keys:
+            - aivpn-xcode27-{{ checksum "/tmp/aivpn-inputs.sha256" }}
+      - ensure-rustup
+      - run:
+          name: Build AivpnCore.xcframework
+          no_output_timeout: 45m
+          command: |
+            set -euo pipefail
+            if [ -d Frameworks/AivpnCore.xcframework ]; then
+              echo "Restored Frameworks/AivpnCore.xcframework from cache"
+              exit 0
+            fi
+            bash scripts/build_aivpn_ios.sh "$PWD/Frameworks"
+      - save_cache:
+          key: aivpn-xcode27-{{ checksum "/tmp/aivpn-inputs.sha256" }}
+          paths:
+            - Frameworks/AivpnCore.xcframework
+      - persist_to_workspace:
+          root: .
+          paths:
+            - Frameworks/AivpnCore.xcframework
+
+  build-rust:
+    executor: mac-m4pro
+    parameters:
+      lib:
+        type: string
+    steps:
+      - checkout
+      - run:
+          name: Compute Rust transport cache key
+          command: |
+            set -euo pipefail
+            shasum -a 256 scripts/build_rust_ios.sh scripts/check_macho_align.py go/patches/rust_ios.py core.properties > /tmp/rust-inputs.sha256
+      - restore_cache:
+          keys:
+            - rust-xcode27-<< parameters.lib >>-{{ checksum "/tmp/rust-inputs.sha256" }}
+      - ensure-rustup
+      - run:
+          name: Build Rust transport << parameters.lib >>
+          no_output_timeout: 45m
+          command: |
+            set -euo pipefail
+            case "<< parameters.lib >>" in
+              csqtt) FW="RlCsqtt" ;;
+              csqtt-compat) FW="RlCsqttCompat" ;;
+              csqttr) FW="RlCsqttr" ;;
+              csqtt26) FW="RlCsqtt26" ;;
+              slipstream) FW="RlSlipstream" ;;
+              *) echo "Unknown lib: << parameters.lib >>" >&2; exit 2 ;;
+            esac
+            if [ -d "Frameworks/${FW}.xcframework" ]; then
+              echo "Restored Frameworks/${FW}.xcframework from cache"
+              exit 0
+            fi
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            if [ "<< parameters.lib >>" = "slipstream" ] && ! command -v cmake >/dev/null 2>&1; then
+              brew install cmake
+            fi
+            bash scripts/build_rust_ios.sh "<< parameters.lib >>" "$PWD/Frameworks"
+      - save_cache:
+          key: rust-xcode27-<< parameters.lib >>-{{ checksum "/tmp/rust-inputs.sha256" }}
+          paths:
+            - Frameworks
+      - persist_to_workspace:
+          root: .
+          paths:
+            - Frameworks
+
+  build-app:
+    executor: mac-m4pro
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Fetch sing-box dashboard
+          command: |
+            set -euo pipefail
+            mkdir -p Resources/sb-dashboard
+            curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/b914f8933c8ed311c4fb6a0618921ebc43bc1155 -o /tmp/dashboard.tar.gz
+            echo "e996d4e184dd27206f1e09164598ff74f69062d455c15bc417115e74b0aa3ba1  /tmp/dashboard.tar.gz" | shasum -a 256 -c -
+            tar -xzf /tmp/dashboard.tar.gz --strip-components=1 -C Resources/sb-dashboard
+            find Resources/sb-dashboard -type f -name '.*' -delete
+            test -s Resources/sb-dashboard/index.html
+      - run:
+          name: Fetch built-in rule lists
+          command: |
+            bash scripts/fetch_rulesets.sh || echo "Warning: some rule lists are missing from the build"
+      - run:
+          name: Run Swift session-renewal and Provider Edition policy tests
+          command: |
+            set -euo pipefail
+            swiftc Shared/MaxRenewal.swift tests/max-renewal/main.swift -o /tmp/max-renewal
+            /tmp/max-renewal
+            swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o /tmp/provider-policy
+            /tmp/provider-policy
+      - run:
+          name: Generate Xcode project with XcodeGen
+          command: |
+            set -euo pipefail
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+            sips -z 1024 1024 App/Assets.xcassets/AppIcon.appiconset/icon-1024.png >/dev/null
+            xcodegen generate
+      - run:
+          name: Build for device (unsigned IPA)
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
+            xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              CURRENT_PROJECT_VERSION="${CIRCLE_BUILD_NUM:-1}" \
+              RAWLINE_BUILD_COMMIT_HASH="$COMMIT_HASH" build > /tmp/xcodebuild.log 2>&1 \
+              || { grep -E -A2 'error:|ld: |Undefined symbols|referenced from' /tmp/xcodebuild.log | head -150; tail -50 /tmp/xcodebuild.log; exit 1; }
+            grep -E 'warning: .*\.swift' /tmp/xcodebuild.log | sort -u | head -40 || true
+            test -d build/Build/Products/Release-iphoneos/Rawline.app
+            test -f build/Build/Products/Release-iphoneos/Rawline.app/PlugIns/RawlineTunnel.appex/RawlineTunnel
+            for d in . PlugIns/RawlineTunnel.appex PlugIns/RawlineWidget.appex; do
+              test -f "build/Build/Products/Release-iphoneos/Rawline.app/$d/PrivacyInfo.xcprivacy"
+            done
+            for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqtt26 RlSlipstream AivpnCore; do
+              test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
+              python3 scripts/check_macho_align.py "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
+            done
+            mkdir -p Payload
+            cp -R build/Build/Products/Release-iphoneos/Rawline.app Payload/
+            zip -qry Rawline-unsigned.ipa Payload
+            du -h Rawline-unsigned.ipa
+      - store_artifacts:
+          path: Rawline-unsigned.ipa
+          destination: Rawline-unsigned.ipa
+      - run:
+          name: Build for iOS Simulator
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
+            xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Debug \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
+              CODE_SIGNING_ALLOWED=NO RAWLINE_BUILD_COMMIT_HASH="$COMMIT_HASH" build > /tmp/xcodebuild-sim.log 2>&1 \
+              || { grep -E -A2 'error:|ld: |Undefined symbols|referenced from' /tmp/xcodebuild-sim.log | head -150; tail -50 /tmp/xcodebuild-sim.log; exit 1; }
+            test -d build-sim/Build/Products/Debug-iphonesimulator/Rawline.app
+
+workflows:
+  ios-build:
+    jobs:
+      - go-test
+      - build-core
+      - build-aivpn
+      - build-rust:
+          matrix:
+            parameters:
+              lib:
+                - csqtt
+                - csqtt-compat
+                - csqttr
+                - csqtt26
+                - slipstream
+      - build-app:
+          requires:
+            - go-test
+            - build-core
+            - build-aivpn
+            - build-rust
