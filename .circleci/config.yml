@@ -17,9 +17,19 @@ commands:
           name: Checkout repository over HTTPS
           command: |
             set -euo pipefail
+            export GIT_TERMINAL_PROMPT=0
+            REPO_URL=""
+            if [ -n "${CIRCLE_REPOSITORY_URL:-}" ]; then
+              CANDIDATE="$(printf '%s' "${CIRCLE_REPOSITORY_URL}" | sed -E 's#^git@github\.com:#https://github.com/#')"
+              case "${CANDIDATE}" in
+                https://github.com/*/*) REPO_URL="${CANDIDATE}" ;;
+              esac
+            fi
+            REPO_URL="${REPO_URL:-https://github.com/RawlineProviderEdition/RawlineIOS.git}"
+            SHA="${CIRCLE_SHA1:-<< pipeline.git.revision >>}"
             git init -q .
-            git remote add origin "https://github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git"
-            git fetch -q --depth 1 origin "${CIRCLE_SHA1}"
+            git remote add origin "${REPO_URL}"
+            git fetch -q --depth 1 origin "${SHA}"
             git checkout -q --detach FETCH_HEAD
             git rev-parse --short=7 HEAD
   install-go-linux:
