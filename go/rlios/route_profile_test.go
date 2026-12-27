@@ -2,6 +2,7 @@ package rlios
 
 import (
 	"encoding/json"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,7 @@ func TestRouteTester(t *testing.T) {
 	data, _ := json.Marshal(config)
 	check := func(host string, port int, proto, want string, rule int) {
 		t.Helper()
-		out, err := RouteTest(string(data), host, port, "tcp", proto)
+		out, err := RouteTest(string(data), host, port, "tcp", proto, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +59,7 @@ func TestRouteTester(t *testing.T) {
 	check("192.168.1.5", 80, "", "direct", 2)
 	check("1.2.3.4", 6881, "bittorrent", "reject", 5)
 	check("1.1.1.1", 53, "dns", "hijack-dns", 1)
-	out, _ := RouteTest(string(data), "1.2.3.4", 80, "tcp", "")
+	out, _ := RouteTest(string(data), "1.2.3.4", 80, "tcp", "", 0)
 	if !strings.Contains(out, "not judged") {
 		t.Fatal("rule-set step not reported")
 	}
@@ -117,5 +118,36 @@ func TestBindProbeToInterface(t *testing.T) {
 	bindProbeToInterface(&empty, "")
 	if _, set := empty.Core["route"].(map[string]any)["default_interface"]; set {
 		t.Fatal("bound without an interface")
+	}
+}
+
+func TestRouteTesterIPVersion(t *testing.T) {
+	const config = `{"route":{"final":"proxy","rules":[{"ip_version":6,"action":"reject"},{"domain":["example.com"],"outbound":"direct"}]}}`
+	for _, tc := range []struct {
+		host    string
+		version int
+		want    string
+	}{
+		{"example.com", 6, "reject"}, {"example.com", 4, "direct"},
+		{"192.0.2.1", 0, "proxy"}, {"192.0.2.1", 4, "proxy"}, {"2001:db8::1", 0, "reject"}, {"[2001:db8::1]", 6, "reject"},
+	} {
+		out, err := RouteTest(config, tc.host, 443, "tcp", "", tc.version)
+		var v RouteVerdict
+		if err != nil || json.Unmarshal([]byte(out), &v) != nil || v.Outbound != tc.want {
+			t.Fatalf("%s IPv%d: %s %v, want %s", tc.host, tc.version, out, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		host    string
+		version int
+	}{{"192.0.2.1", 6}, {"2001:db8::1", 4}, {"example.com", 5}} {
+		if _, err := RouteTest(config, tc.host, 443, "tcp", "", tc.version); err == nil {
+			t.Fatalf("%s passed as IPv%d", tc.host, tc.version)
+		}
+	}
+	// A domain with both families: the rule is left open, an app refused on IPv6 goes on over IPv4.
+	both := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}
+	if ok, note := matchRule(map[string]any{"ip_version": 6.0}, "example.com", &both, func() {}, 443, "tcp", "", 0); ok || !strings.Contains(note, "not judged") {
+		t.Fatalf("both families: %v %q", ok, note)
 	}
 }

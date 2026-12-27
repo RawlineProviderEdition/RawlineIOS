@@ -58,7 +58,7 @@ func TestHappSitesAndAddressesAreAlternatives(t *testing.T) {
 		for _, tc := range []struct{ host, outbound string }{
 			{"local.example", tagDirect}, {"192.0.2.15", tagDirect}, {"198.51.100.5", tagProxy},
 		} {
-			v, err := RouteTest(string(cfg), tc.host, 443, "tcp", "tls")
+			v, err := RouteTest(string(cfg), tc.host, 443, "tcp", "tls", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,7 +87,7 @@ func TestSharedDirectRoutingInput(t *testing.T) {
 	for host, expected := range map[string]string{
 		"sub.example.com": tagDirect, "192.0.2.100": tagDirect, "2001:db8::1": tagDirect, "other.test": tagProxy,
 	} {
-		got, err := RouteTest(string(cfg), host, 443, "tcp", "tls")
+		got, err := RouteTest(string(cfg), host, 443, "tcp", "tls", 0)
 		var v RouteVerdict
 		if err != nil || json.Unmarshal([]byte(got), &v) != nil || v.Outbound != expected {
 			t.Fatalf("%s: %s (%v), want %s", host, got, err, expected)
@@ -109,7 +109,7 @@ func TestRouteProfileDefaultBlock(t *testing.T) {
 	}
 	cfg, _ := json.Marshal(run.Core)
 	for host, want := range map[string]string{"a.allowed.example": tagProxy, "other.test": "reject"} {
-		v, err := RouteTest(string(cfg), host, 443, "tcp", "tls")
+		v, err := RouteTest(string(cfg), host, 443, "tcp", "tls", 0)
 		var verdict RouteVerdict
 		if err != nil || json.Unmarshal([]byte(v), &verdict) != nil {
 			t.Fatal(host, v, err)
@@ -152,7 +152,7 @@ func TestRouteProfileAppSitesSplit(t *testing.T) {
 	if !sites || !ips {
 		t.Fatalf("rules: %v", parsed.Route.Rules)
 	}
-	v, err := RouteTest(string(cfg), "91.108.4.5", 443, "tcp", "")
+	v, err := RouteTest(string(cfg), "91.108.4.5", 443, "tcp", "", 0)
 	var verdict RouteVerdict
 	if err != nil || json.Unmarshal([]byte(v), &verdict) != nil || verdict.Outbound != tagDirect {
 		t.Fatalf("91.108.4.5: %s %v", v, err)

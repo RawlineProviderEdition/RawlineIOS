@@ -936,6 +936,7 @@ struct RouteTesterView: View {
     @State private var port = "443"
     @State private var network = "tcp"
     @State private var proto = "tls"
+    @State private var ipVersion = 0
     @State private var verdict: Verdict?
     @State private var error: String?
     @State private var busy = false
@@ -961,6 +962,7 @@ struct RouteTesterView: View {
                 TextField("Домен или IP", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 TextField("Порт", text: $port).keyboardType(.numberPad)
                 ChoiceRow("Сеть", selection: $network, options: [(Text(verbatim: "TCP"), "tcp"), (Text(verbatim: "UDP"), "udp")])
+                ChoiceRow("Версия IP", selection: $ipVersion, options: [(Text("Любая"), 0), (Text(verbatim: "IPv4"), 4), (Text(verbatim: "IPv6"), 6)])
                 ChoiceRow("Протокол", selection: $proto, options: [(Text("Не определён"), "")] +
                     ["tls", "http", "quic", "dns", "stun", "bittorrent"].map { (Text(verbatim: $0.uppercased()), $0) })
                 Button(busy ? "Проверяю…" : "Проверить") { Task { await run() } }.disabled(host.isEmpty || busy || store.selected == nil)
@@ -1013,15 +1015,23 @@ struct RouteTesterView: View {
         busy = true
         defer { busy = false }
         error = nil
+        verdict = nil
+        let typed = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]").union(.whitespaces))
+        var v4 = in_addr(), v6 = in6_addr()
+        let family = inet_pton(AF_INET, typed, &v4) == 1 ? 4 : inet_pton(AF_INET6, typed, &v6) == 1 ? 6 : 0
+        if ipVersion != 0, family != 0, family != ipVersion {
+            error = String(localized: "«\(typed)» – не IPv\(ipVersion)-адрес.")
+            return
+        }
         var err: NSError?
         let settings = VPNController.routedSettings(store.settings.json, profile: profile)
         let config = RliosBuildConfigJSON(profile.json, settings, &err)
         if let err { error = err.localizedDescription; return }
         routeNames = ((try? JSONSerialization.jsonObject(with: Data(config.utf8))) as? [String: Any])?["route_names"] as? [String] ?? []
-        let host = host, port = Int(port) ?? 443, network = network, proto = proto
+        let host = host, port = Int(port) ?? 443, network = network, proto = proto, ipVersion = ipVersion
         let result: Result<String, Error> = await Task.detached {
             var e: NSError?
-            let out = RliosRouteTest(config, host, port, network, proto, &e)
+            let out = RliosRouteTest(config, host, port, network, proto, ipVersion, &e)
             if let e { return .failure(e) }
             return .success(out)
         }.value

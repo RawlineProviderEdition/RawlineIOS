@@ -2221,6 +2221,26 @@
         }
       }
     },
+    "«%@» – не IPv%lld-адрес.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is not an IPv%lld address."
+          }
+        }
+      }
+    },
+    "Cloudflare не зарегистрировал WARP ни через сервер «%@», ни без него. Проверьте, что этот сервер работает, или выберите другой.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare did not register WARP either through the server “%@” or without it. Check that this server works or choose another one."
+          }
+        }
+      }
+    },
     "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.": {
       "localizations": {
         "en": {

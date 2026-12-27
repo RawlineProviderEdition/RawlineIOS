@@ -152,12 +152,16 @@ final class WarpMaker: ObservableObject {
             let tunnel = kind == "masque" ? "masque" : "wireguard"
             if identities[tunnel] == nil {
                 status = String(localized: "Регистрирую WARP в Cloudflare…")
-                let answer = await Task.detached { () -> String? in
-                    var error: NSError?
-                    let identity = RliosRegisterWarpIdentity(tunnel, registration, &error)
-                    if let error { NSLog("warp registration: %@", error.localizedDescription) }
-                    return error == nil && !identity.isEmpty ? identity : nil
-                }.value
+                var answer: String?
+                // By way of the server first: Cloudflare may be closed here and open there.
+                if let server, !ProfileStore.heldByTunnel(server), let first = await VPNController.testJSON([server]).first {
+                    guard run == mine else { return nil }
+                    let options = settings.json
+                    answer = await Self.register { RliosRegisterWarpIdentityThrough(tunnel, registration, first, options, $0) }
+                }
+                if answer == nil, run == mine {
+                    answer = await Self.register { RliosRegisterWarpIdentity(tunnel, registration, $0) }
+                }
                 // Kept for the next attempt even when the window has been left meanwhile.
                 if let answer { identities[tunnel] = answer }
                 guard run == mine else { return nil }
@@ -181,7 +185,8 @@ final class WarpMaker: ObservableObject {
         }
         if first == nil {
             problem = identities.isEmpty
-                ? String(localized: "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.")
+                ? server.map { String(localized: "Cloudflare не зарегистрировал WARP ни через сервер «\($0.name)», ни без него. Проверьте, что этот сервер работает, или выберите другой.") }
+                ?? String(localized: "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.")
                 : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
         } else if let server {
             problem = busy ? String(localized: "Сервер «\(server.name)» сейчас занят туннелем, проверить WARP через него нельзя. Отключите VPN или выберите другой сервер.")
@@ -191,6 +196,15 @@ final class WarpMaker: ObservableObject {
             problem = String(localized: "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. Найдите рабочий адрес или подключайте WARP через свой сервер.")
         }
         return nil
+    }
+
+    private static func register(_ call: @escaping (NSErrorPointer) -> String) async -> String? {
+        await Task.detached { () -> String? in
+            var error: NSError?
+            let identity = call(&error)
+            if let error { NSLog("warp registration: %@", error.localizedDescription) }
+            return error == nil && !identity.isEmpty ? identity : nil
+        }.value
     }
 
     func failed(_ error: Error) { problem = error.localizedDescription }
