@@ -1225,13 +1225,13 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
 }
 """)
     # And it had no end: an upload faster than the call waited in it whole. FreeTurn had 256 KB there, for each of up to
-    # 48 streams and 4 MB before them; MRTT 64 KB and 128 packets for each of a hundred.
+    # 48 streams and 4 MB before them.
     relay = carriers / "freeturn/internal/proxy/udprelay"
     replace(relay / "loop.go", "pipeBufLimit = 256 << 10", f"pipeBufLimit = {32 * KB}")
     replace(relay / "loop.go", "connutil.LimitedAsyncPacketPipe(pipeBufLimit)", "connutil.LossyPacketPipe(pipeBufLimit)")
     replace(relay / "listener.go", "const inboundQueueCap = 2000", "const inboundQueueCap = 512")
-    replace(carriers / "mrtt/dtls_pipe.go", "const dtlsPipeLimit = 64 << 10", f"const dtlsPipeLimit = {32 * KB}")
-    replace(carriers / "mrtt/session.go", "\tworkerSendBuf      = 128\n", "\tworkerSendBuf      = 32\n")
+    # MRTT has none of that pipe (mrtt/less_memory.patch), and one limit for the queues of all sessions: nine full ones.
+    replace(carriers / "mrtt/session.go", "\tworkerSendBuf      = 128\n", "\tworkerSendBuf      = 64\n")
     for path, count in (("qwdtt/session.go", 2), ("wdttplus/session.go", 1)):
         replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LossyPacketPipe({64 * KB})", count)
     # 64 KB to read packets with that the relays make no larger than 1.7 KB.
@@ -1247,7 +1247,7 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
         raise ValueError(f"Pinned source changed; review {timer}")
     timer.write_text(text, encoding="utf-8", newline="\n")
     # And one more for each session, that asked the TURN server for an answer every ten seconds.
-    for name in ("qwdtt", "mrtt", "wdttplus"):
+    for name in ("qwdtt", "wdttplus"):
         replace(carriers / name / "session.go", TURN_KEEPALIVE, "\tdefer askEvery(sessCtx, 10*time.Second, func() { tc.SendBindingRequest() })()\n")
         (carriers / name / "ask_every.go").write_text(ASK_EVERY % name, encoding="utf-8", newline="\n")
     for path, before, after, count in (
