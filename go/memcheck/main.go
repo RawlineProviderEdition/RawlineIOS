@@ -73,6 +73,7 @@ type sample struct {
 	program    string         // memcheck of $SERVERS that has its library: all of that process counts
 	account    string         // the account its TURN is of
 	set        map[string]any // settings of the transport beside the link's
+	seconds    int            // each stage takes so long, when 3 is too little for its speed
 }
 
 func must[T any](v T, err error) T {
@@ -668,7 +669,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 	}()
 	// Paused downloads.
 	stalled := envInt("STALLED", 40)
-	wait := time.Duration(envInt("SECONDS", 3)) * time.Second // a slow way needs more to fill what is paused
+	wait := time.Duration(envInt("SECONDS", max(s.seconds, 3))) * time.Second // a slow way needs more to fill what is paused
 	for range stalled {
 		go func() {
 			c, r, err := get()
@@ -854,6 +855,9 @@ func main() {
 				err = measure(s, dir, pin, i)
 			}
 			if err != nil {
+				if os.Getenv("LOG") == "" {
+					why(s)
+				}
 				failed.Store(true)
 				fmt.Printf("%-22s %v\n", s.name, err)
 			}
@@ -864,6 +868,16 @@ func main() {
 	if failed.Load() {
 		os.Exit(1)
 	}
+}
+
+// why runs a sample that failed once more with everything said, and prints how that began.
+func why(s sample) {
+	c := exec.Command(self)
+	c.Env = append(os.Environ(), "LOG=debug", "ONLY="+s.name, "PART=0", "PARTS=1")
+	said := &firstLines{}
+	c.Stdout, c.Stderr = said, said
+	_ = c.Run()
+	fmt.Printf("--- %s, once more with its log:\n%s\n---\n", s.name, said)
 }
 
 func measure(s sample, dir, pin string, i int) error {
@@ -893,6 +907,9 @@ func child(sample string, args ...string) (stop func(), err error) {
 	}
 	c := exec.Command(program, args...)
 	c.Env, c.Stderr = append(os.Environ(), "SAMPLE="+sample), os.Stderr
+	if args[0] == "server" {
+		c.Env = append(c.Env, "GODEBUG=http2xconnect=1") // MASQUE over HTTP/2 needs extended CONNECT, which Go's server has off
+	}
 	in, out := must(c.StdinPipe()), must(c.StdoutPipe())
 	if err := c.Start(); err != nil {
 		return nil, err

@@ -90,7 +90,7 @@ func relaySamples(dir string, port int) []sample {
 	}
 	olcrtc := func(transport string) sample {
 		room := fmt.Sprintf("https://%s:8443/memcheck%d", outside, port)
-		return sample{name: "olcrtc jitsi " + transport, relay: true, link: "olcrtc://jitsi?" + transport + "@" + room + "#" + key, serve: func() {
+		return sample{name: "olcrtc jitsi " + transport, relay: true, seconds: 10, link: "olcrtc://jitsi?" + transport + "@" + room + "#" + key, serve: func() {
 			program("olcrtc", file("server.yaml", fmt.Sprintf("mode: srv\nauth: { provider: jitsi }\nroom: { id: %q }\ncrypto: { key: %q }\n"+
 				"net: { transport: %s, dns: \"8.8.8.8:53\" }\nudp: { enabled: true }\n", room, key, transport)))
 		}}
@@ -98,7 +98,7 @@ func relaySamples(dir string, port int) []sample {
 	dns := func(name, mode string, args ...string) sample {
 		link := must(json.Marshal(map[string]any{"tag": name, "transport": map[string]any{"type": mode, "domain": "v.test", "pubkey": hex.EncodeToString(server.PublicKey().Bytes())},
 			"backend": map[string]any{"type": "socks"}, "resolvers": []string{fmt.Sprintf("127.0.0.1:%d", port)}}))
-		return sample{name: name, relay: true, link: "dnst://" + base64.StdEncoding.EncodeToString(link),
+		return sample{name: name, relay: true, seconds: 10, link: "dnst://" + base64.StdEncoding.EncodeToString(link),
 			box: map[string]any{"type": "socks", "tag": "in", "listen": "127.0.0.1", "listen_port": port - 2000}, serve: func() {
 				program("vaydns", append(args, "-udp", fmt.Sprintf("127.0.0.1:%d", port), "-privkey", hex.EncodeToString(server.Bytes()), "-domain", "v.test",
 					"-upstream", fmt.Sprintf("127.0.0.1:%d", port-2000))...)
@@ -216,6 +216,25 @@ func (l *lastLines) Write(b []byte) (int, error) {
 		l.text = append([]byte(nil), l.text[n:]...)
 	}
 	return len(b), nil
+}
+
+// firstLines keeps the beginning.
+type firstLines struct {
+	access sync.Mutex
+	text   []byte
+}
+
+func (l *firstLines) Write(b []byte) (int, error) {
+	l.access.Lock()
+	defer l.access.Unlock()
+	l.text = append(l.text, b[:min(len(b), max(0, 12000-len(l.text)))]...)
+	return len(b), nil
+}
+
+func (l *firstLines) String() string {
+	l.access.Lock()
+	defer l.access.Unlock()
+	return string(l.text)
 }
 
 func (l *lastLines) String() string {

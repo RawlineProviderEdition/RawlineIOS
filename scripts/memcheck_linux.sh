@@ -36,4 +36,10 @@ grep -oE 'aivpn://[A-Za-z0-9_=+/-]+' "$RUNNER_TEMP/aivpn.out" | head -1 > "$SERV
 # They open TUN interfaces, and need an address that is not the loopback.
 sudo ip addr add 203.0.113.1/32 dev lo
 bash "$ROOT/scripts/jitsi_for_memcheck.sh" "$SERVERS"
+if [ "${PART:-0}" = 0 ]; then
+  # What the core holds before anything runs (Go's tables of the packages), and what XHTTP over HTTP/3 holds.
+  (GODEBUG=inittrace=1 "$SERVERS/memcheck" none "$RUNNER_TEMP" x 1 1 2>&1 || true) | awk '/^init /{print $8, $2}' | sort -rn | head -25
+  sudo env ONLY="xhttp h3" HEAP="$RUNNER_TEMP/h3" DETAIL=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
+  for when in paused load; do go tool pprof -top -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/h3.$when" 2>/dev/null | head -28 || true; done
+fi
 sudo env LIMIT_MB=50 PARALLEL=2 PART="${PART:-0}" PARTS="${PARTS:-1}" SERVERS="$SERVERS" SSL_CERT_FILE="$SERVERS/jitsi-ca.pem" "$SERVERS/memcheck"

@@ -8,7 +8,10 @@ the others that need a TURN relay ask too, can be given one instead of a call se
 import sys
 from pathlib import Path
 
-core = Path(sys.argv[1])
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "patches"))
+from patch_memory_ios import own_copy, replace  # noqa: E402
+
+core = Path(sys.argv[1]).resolve()
 for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go"):
     path = core / "rlios" / name
     text = path.read_text(encoding="utf-8")
@@ -87,3 +90,26 @@ assert text.count(before) == 1, "csqtt_bridge.go changed"
 path.write_text(text.replace(before, "said := io.MultiWriter(writer, MemcheckOutput)\n\tcommand.Stdout, command.Stderr = said, said\n")
                 + "\n// MemcheckOutput gets what the CSQTT client prints.\nvar MemcheckOutput io.Writer = io.Discard\n",
                 encoding="utf-8", newline="\n")
+
+# The desktop's captcha browser (chromedp) is not in the iOS build, and its tables alone are megabytes.
+qwdtt = core / "carriers" / "qwdtt"
+for name in ("captcha_desktop.go", "captcha_auto.go", "captcha_wdttplus.go"):
+    replace(qwdtt / name, "//go:build !ios\n", "//go:build !ios && !memcheck\n")
+replace(qwdtt / "captcha_ios.go", "//go:build ios\n", "//go:build ios || memcheck\n")
+(qwdtt / "captcha_ios.go").rename(qwdtt / "captcha_app_side.go")  # the old name alone means iOS
+
+# wireguard-go as it is on iOS: on Linux it reads 128 packets at once, into 64 KB for each, where iOS has one of 1700 bytes.
+wireguard = own_copy(core, "golang.zx2c4.com/wireguard")
+ios = (wireguard / "device" / "queueconstants_ios.go").read_text(encoding="utf-8")
+default = wireguard / "device" / "queueconstants_default.go"
+head = default.read_text(encoding="utf-8").split("package device", 1)[0]
+assert "MaxSegmentSize = 1700" in ios and "//go:build" in head, "wireguard-go changed"
+default.write_text(head + "package device" + ios.split("package device", 1)[1], encoding="utf-8", newline="\n")
+bind = wireguard / "conn" / "bind_std.go"
+replace(bind, 'runtime.GOOS == "linux" || runtime.GOOS == "android"', 'runtime.GOOS == "android"', 5)
+features = wireguard / "conn" / "features_linux.go"
+replace(features, "\trc, err := conn.SyscallConn()\n", "\tif conn != nil {\n\t\treturn false, false\n\t}\n\trc, err := conn.SyscallConn()\n")
+control = wireguard / "conn" / "controlfns_linux.go"
+text = control.read_text(encoding="utf-8")
+assert text.count("unix.UDP_GRO, 1") == 1, "wireguard-go's UDP_GRO changed"
+control.write_text(text.replace("unix.UDP_GRO, 1", "unix.UDP_GRO, 0"), encoding="utf-8", newline="\n")
