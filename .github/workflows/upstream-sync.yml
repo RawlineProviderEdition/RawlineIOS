@@ -99,7 +99,7 @@ jobs:
               if not eligible:
                   print(f"::notice::No eligible upstream releases found in {repo} yet; skipping sync.")
                   with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-                      fh.write("already_synced=true\n")
+                      fh.write("up_to_date=true\n")
                   sys.exit(0)
               latest = eligible[0]
               tag = latest["tag_name"]
