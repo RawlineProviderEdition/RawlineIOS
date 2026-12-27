@@ -276,8 +276,18 @@ final class VPNController: ObservableObject {
             return
         }
         do {
-            var settings = settings
-            if settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
+            let activeSub = SubscriptionAccessPolicy.subscription(for: profile, in: ProfileStore.shared.db.subscriptions)
+            let isManaged = SubscriptionAccessPolicy.isManaged(activeSub)
+            if isManaged {
+                let state = ManagedPolicyState.of(activeSub?.policyState)
+                if activeSub?.route == nil || activeSub?.parseCorrupted == true || state == .invalid {
+                    throw NSError(domain: "Rawline", code: 4, userInfo: [NSLocalizedDescriptionKey:
+                        String(localized: "Подключение заблокировано: отсутствует действующая маршрутизация провайдера. Обновите подписку.")])
+                }
+            }
+            var settings = ManagedRuntimePolicy.enforceSettings(settings, managed: isManaged)
+            if isManaged { settings.managed = true }
+            if !isManaged, settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
             if settings.warpAll, GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) == nil {
                 throw NSError(domain: "Rawline", code: 3, userInfo: [NSLocalizedDescriptionKey:
                     String(localized: "WARP для всего трафика включён, но профиль WARP не выбран или удалён: выберите его в настройках Cloudflare WARP")])
@@ -578,7 +588,21 @@ final class VPNController: ObservableObject {
         if let warp, let object = try? JSONSerialization.jsonObject(with: Data(warp.json.utf8)) {
             dict["warp"] = object
         }
-        if let group = profile.group, let sub = db.subscriptions.first(where: { $0.id.uuidString == group }),
+        let activeSub = SubscriptionAccessPolicy.subscription(for: profile, in: db.subscriptions)
+        let isManaged = SubscriptionAccessPolicy.isManaged(activeSub)
+        dict["block_quic"] = true
+        dict["bypass_lan"] = true
+        if isManaged {
+            dict["managed"] = true
+            dict["lan_share"] = false
+            dict["stats"] = false
+            dict.removeValue(forKey: "dashboard_path")
+            if let route = activeSub?.route,
+               let routeObject = try? JSONSerialization.jsonObject(with: Data(route.utf8)) {
+                dict["provider_route"] = routeObject
+                ProfileStore.fetchProviderGeo(route)
+            }
+        } else if let sub = activeSub,
            sub.useRoute != false, let route = sub.route,
            let routeObject = try? JSONSerialization.jsonObject(with: Data(route.utf8)) {
             dict["provider_route"] = routeObject

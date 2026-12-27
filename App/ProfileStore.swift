@@ -851,8 +851,15 @@ final class ProfileStore: ObservableObject {
         RliosStopURLTests()
     }
 
+    /// Whether the currently selected server belongs to a provider-managed subscription.
+    var isActiveProfileManaged: Bool {
+        SubscriptionAccessPolicy.isManaged(selected, in: db.subscriptions)
+    }
+
     func saveSettings() {
         guard !settingsUnread else { return }
+        let enforced = ManagedRuntimePolicy.enforceProviderSettings(settings)
+        if enforced != settings { settings = enforced }
         do { try settings.save() } catch { message = error.localizedDescription }
     }
 

@@ -113,7 +113,8 @@ struct TunSettingsView: View {
         Form {
             Section {
                 Toggle("IPv6", isOn: $store.settings.ipv6)
-                Toggle("Локальная сеть напрямую", isOn: $store.settings.bypassLAN)
+                Toggle("Локальная сеть напрямую", isOn: .constant(true))
+                    .disabled(true)
                 Toggle("Sniffing", isOn: $store.settings.sniff)
                 if store.settings.sniff {
                     Toggle("Передавать серверу имя сайта вместо IP", isOn: $store.settings.sniffOverride)
@@ -123,8 +124,16 @@ struct TunSettingsView: View {
                           options: [(Text("Авто (4064)"), 0)] + [1280, 1400, 1500, 4064, 9000].map { (Text(verbatim: "\($0)"), $0) })
             }.mobileRow()
             Section {
-                Toggle("Прокси для локальной сети", isOn: $store.settings.lanShare)
-                if store.settings.lanShare {
+                if store.isActiveProfileManaged {
+                    Toggle("Прокси для локальной сети", isOn: .constant(false))
+                        .disabled(true)
+                    Text("Управляется провайдером")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Toggle("Прокси для локальной сети", isOn: $store.settings.lanShare)
+                }
+                if !store.isActiveProfileManaged && store.settings.lanShare {
                     LabeledContent("Порт") {
                         TextField("2080", value: $store.settings.lanPort, format: .number.grouping(.never))
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
@@ -158,10 +167,18 @@ struct CoreSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Дашборд sing-box", isOn: $store.settings.dashboard).disabled(!Dashboard.bundled)
-                if store.settings.dashboard { NavigationLink("Открыть дашборд") { DashboardView() } }
+                if store.isActiveProfileManaged {
+                    Toggle("Дашборд sing-box", isOn: .constant(false)).disabled(true)
+                } else {
+                    Toggle("Дашборд sing-box", isOn: $store.settings.dashboard).disabled(!Dashboard.bundled)
+                    if store.settings.dashboard { NavigationLink("Открыть дашборд") { DashboardView() } }
+                }
             } footer: {
-                Text("Дашборд занимает часть памяти туннеля; изменения применяются при следующем подключении.")
+                if store.isActiveProfileManaged {
+                    Text("Управляется провайдером")
+                } else {
+                    Text("Дашборд занимает часть памяти туннеля; изменения применяются при следующем подключении.")
+                }
             }.mobileRow()
             Section {
                 ChoiceRow("Уровень журнала Xray", selection: $store.settings.xrayLogLevel,

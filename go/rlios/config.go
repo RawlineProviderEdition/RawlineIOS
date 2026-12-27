@@ -82,6 +82,9 @@ type Settings struct {
 	LANPort  int    `json:"lan_port,omitempty"`
 	LANUser  string `json:"lan_user,omitempty"`
 	LANPass  string `json:"lan_pass,omitempty"`
+	// Managed enforces provider-managed runtime security invariants (fail-closed provider routing,
+	// mandatory QUIC block and LAN bypass, LAN sharing/dashboard/stats disabled).
+	Managed bool `json:"managed,omitempty"`
 }
 
 // DefaultLANPort is the LAN proxy's port when none is set.
@@ -256,6 +259,17 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	if settings.RemoteDNS == "" {
 		settings.RemoteDNS = d.RemoteDNS
+	}
+	if settings.Managed {
+		settings.BlockQUIC = true
+		settings.BypassLAN = true
+		settings.LANShare = false
+		settings.DashboardPath = ""
+		settings.Stats = false
+		settings.RouteProfile = nil
+		if settings.ProviderRoute == nil {
+			return RunConfig{}, errors.New("managed subscription requires valid provider routing")
+		}
 	}
 
 	if profile.Type == typeFullConfig {

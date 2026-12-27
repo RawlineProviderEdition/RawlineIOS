@@ -292,6 +292,8 @@ struct VPNSettings: Codable, Equatable {
     var killSwitch = false
     /// Set only in the copy the app builds a config from, as dashboardPath: the rule lists the app came with.
     var bundledRuleSets: [String]?
+    /// Set only in the runtime copy when connecting to a profile owned by a provider-managed subscription.
+    var managed: Bool?
 
     enum CodingKeys: String, CodingKey {
         case logLevel = "log_level", remoteDNS = "remote_dns", directDNS = "direct_dns", mtu, ipv6
@@ -308,7 +310,7 @@ struct VPNSettings: Codable, Equatable {
         case connectOnOpen = "connect_on_open", userAgent = "user_agent", subscriptionTimeout = "subscription_timeout"
         case splitBalancers = "sub_split_xray_balancers"
         case routeUpdateHours = "route_update_hours"
-        case warpAll = "warp_all", warpProfile = "warp_profile", killSwitch = "kill_switch", bundledRuleSets = "bundled_rule_sets"
+        case warpAll = "warp_all", warpProfile = "warp_profile", killSwitch = "kill_switch", bundledRuleSets = "bundled_rule_sets", managed
     }
 
     init() {}

@@ -176,7 +176,7 @@ struct MobileRoutingView: View {
         Section {
             Toggle("Российские сайты напрямую", isOn: $store.settings.directRU)
             Toggle(isOn: $store.settings.adblock) { hint("Блокировать рекламу", "Список adblockfilters, занимает около 3 МБ памяти туннеля") }
-            Toggle(isOn: $store.settings.blockQUIC) { hint("Блокировать QUIC", "Сайты переходят на TCP: через сервер это часто быстрее") }
+            Toggle(isOn: .constant(true)) { hint("Блокировать QUIC", "Заблокировано политикой безопасности") }.disabled(true)
             NavigationLink { RuleSetsView() } label: { LabeledContent("Свои списки", value: "\(store.settings.ruleSets.count)") }
         } header: { Text("Для всех профилей") } footer: {
             Text("Российские сайты — домены .ru, .su, .рф и российские IP-адреса. Изменения действуют со следующего подключения.")
