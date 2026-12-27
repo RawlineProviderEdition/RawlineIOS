@@ -12,9 +12,30 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
-const providerGeoDir = "provider-geo"
+const (
+	providerGeoDir           = "provider-geo"
+	maxProviderGeoCacheItems = 512
+)
+
+type providerGeoCacheEntry struct {
+	size        int64
+	modTimeNano int64
+	empty       bool
+}
+
+var (
+	providerGeoCacheMu sync.RWMutex
+	providerGeoCache   = map[string]providerGeoCacheEntry{}
+)
+
+func clearProviderGeoCache() {
+	providerGeoCacheMu.Lock()
+	providerGeoCache = map[string]providerGeoCacheEntry{}
+	providerGeoCacheMu.Unlock()
+}
 
 // providerGeoSource is the address of the file that has the list, its kind and category.
 func providerGeoSource(route *ProviderRoute, tag string) (link, kind, category string) {
@@ -37,16 +58,38 @@ func providerGeoName(link, tag string) string {
 }
 
 // emptyGeoList: the file is the mark of a list the provider does not have, or a write cut short.
+// Validation results are cached by (path, size, modTime) to avoid repeated disk reads on connect.
 func emptyGeoList(path string, info os.FileInfo) bool {
-	empty := emptyRuleSet()
-	if info.Size() == 0 {
+	size := info.Size()
+	if size == 0 {
 		return true
 	}
-	if info.Size() != int64(len(empty)) {
+	empty := emptyRuleSet()
+	if size != int64(len(empty)) {
 		return false
 	}
+	modNano := info.ModTime().UnixNano()
+	providerGeoCacheMu.RLock()
+	cached, ok := providerGeoCache[path]
+	providerGeoCacheMu.RUnlock()
+	if ok && cached.size == size && cached.modTimeNano == modNano {
+		return cached.empty
+	}
 	data, err := os.ReadFile(path)
-	return err == nil && bytes.Equal(data, empty)
+	isEmpty := err == nil && bytes.Equal(data, empty)
+	if err == nil {
+		providerGeoCacheMu.Lock()
+		if len(providerGeoCache) >= maxProviderGeoCacheItems {
+			providerGeoCache = map[string]providerGeoCacheEntry{}
+		}
+		providerGeoCache[path] = providerGeoCacheEntry{
+			size:        size,
+			modTimeNano: modNano,
+			empty:       isEmpty,
+		}
+		providerGeoCacheMu.Unlock()
+	}
+	return isEmpty
 }
 
 // providerGeoSet is the list from the provider's file, nil when it names none, it has not been fetched yet or the
@@ -85,10 +128,20 @@ func withoutLostLists(route *ProviderRoute, bundled []string) *ProviderRoute {
 	out := *route
 	out.Rules = nil
 	proxy := false
+	seenLost := make(map[string]bool)
 	for _, r := range route.Rules {
 		kept := make([]string, 0, len(r.RuleSet))
 		for _, tag := range r.RuleSet {
-			if r.Disabled || !lostList(route, tag, bundled) {
+			if r.Disabled {
+				kept = append(kept, tag)
+				continue
+			}
+			lost, ok := seenLost[tag]
+			if !ok {
+				lost = lostList(route, tag, bundled)
+				seenLost[tag] = lost
+			}
+			if !lost {
 				kept = append(kept, tag)
 			}
 		}
