@@ -9,7 +9,7 @@ jobs:
   request-promotion:
     name: Request public TestFlight promotion
     # A published release of a version tag. A pre-release counts: beta builds are marked so on GitHub.
-    if: ${{ !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') }}
+    if: ${{ github.repository == 'ttrroyy/RawlineIOS' && !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

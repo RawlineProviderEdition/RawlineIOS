@@ -15,7 +15,7 @@ concurrency:
 jobs:
   go-test:
     name: Go tests (rlios)
-    if: github.repository == 'ttrroyy/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -42,7 +42,7 @@ jobs:
 
   config-check:
     name: Configs pass the RawlineCore checkers
-    if: github.repository == 'ttrroyy/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -86,7 +86,7 @@ jobs:
 
   core:
     name: RawlineCore xcframework
-    if: github.repository == 'ttrroyy/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -141,7 +141,7 @@ jobs:
 
   aivpn:
     name: AivpnCore xcframework (Rust)
-    if: github.repository == 'ttrroyy/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -163,7 +163,7 @@ jobs:
 
   rust:
     name: Rust transport ${{ matrix.lib }}
-    if: github.repository == 'ttrroyy/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
@@ -237,6 +237,10 @@ jobs:
         run: |
           swiftc Shared/MaxRenewal.swift tests/max-renewal/main.swift -o "$RUNNER_TEMP/max-renewal"
           "$RUNNER_TEMP/max-renewal"
+      - name: Provider Edition policy and backup tests
+        run: |
+          swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o "$RUNNER_TEMP/provider-policy"
+          "$RUNNER_TEMP/provider-policy"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
@@ -245,7 +249,7 @@ jobs:
           xcodegen generate
       - name: Build for device (unsigned)
         run: |
-          VERSION_SETTINGS=(CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER")
+          VERSION_SETTINGS=(CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" RAWLINE_BUILD_COMMIT_HASH="$(git rev-parse --short=7 HEAD)")
           if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION_SETTINGS+=(MARKETING_VERSION="${GITHUB_REF_NAME#v}"); fi
           xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
@@ -277,13 +281,13 @@ jobs:
         run: |
           xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
-            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/xcodebuild-sim.log" 2>&1 \
+            CODE_SIGNING_ALLOWED=NO RAWLINE_BUILD_COMMIT_HASH="$(git rev-parse --short=7 HEAD)" build > "$RUNNER_TEMP/xcodebuild-sim.log" 2>&1 \
             || { grep -E -A2 'error:|ld: |Undefined symbols|referenced from' "$RUNNER_TEMP/xcodebuild-sim.log" | head -150; tail -40 "$RUNNER_TEMP/xcodebuild-sim.log"; exit 1; }
           test -d build-sim/Build/Products/Debug-iphonesimulator/Rawline.app
 
   request-release:
     name: Request signed release
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && github.repository == 'ttrroyy/RawlineIOS'
     needs: [go-test, config-check, app]
     runs-on: ubuntu-24.04
     steps:
