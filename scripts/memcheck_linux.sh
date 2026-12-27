@@ -39,11 +39,12 @@ bash "$ROOT/scripts/jitsi_for_memcheck.sh" "$SERVERS"
 if [ "${PART:-0}" = 0 ]; then
   # What the core holds before anything runs (Go's tables of the packages), and what the two nearest to the limit hold.
   (GODEBUG=inittrace=1 "$SERVERS/memcheck" none "$RUNNER_TEMP" x 1 1 2>&1 || true) | awk '/^init /{print $8, $2}' | sort -rn | sed -n 1,25p
-  for name in "xhttp h3" "mrtt 100 udp"; do
-    sudo env ONLY="$name" EXACT=1 HEAP="$RUNNER_TEMP/heap" DETAIL=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
+  for name in "xhttp h3" "mrtt 100 udp" "s3 bypass"; do
+    sudo env GODEBUG=memprofilerate=65536 ONLY="$name" EXACT=1 HEAP="$RUNNER_TEMP/heap" DETAIL=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
     for when in paused load; do
       echo "heap of $name, $when"
-      go tool pprof -top -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/heap.$when" 2>/dev/null | sed -n 1,45p || true
+      # Pools and the runtime hidden: what is theirs goes to who asked.
+      go tool pprof -top -nodecount=40 -hide='^sync\.|^runtime\.|common/buf\.|bytespool' -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/heap.$when" 2>/dev/null | sed -n 5,46p || true
     done
   done
 fi

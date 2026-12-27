@@ -30,7 +30,11 @@ UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
 LOCAL, LOCAL_FAST = 16 * KB, 128 * KB         # between the core and an app of the same device
 SCRATCH = 16 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
-UPLOAD_SENT = 2 * MB    # XHTTP packet-up: the POSTs of one connection the server has not answered yet
+UPLOAD_SENT = 2 * MB    # XHTTP packet-up: the POSTs the server has not answered yet, of all connections together
+UPLOAD_OWN = 512 * KB   # and beside them those of each connection, so that one that hangs does not stop the rest
+S3_FILE = 512 * KB      # S3 Bypass: one file up
+S3_AHEAD = 2 * MB       # and the files on their way, up and down each
+S3_STREAM = 256 * KB    # yamux gives every stream this much before anything is said about windows
 
 # A netstack inside the process (gVisor): it offers the server half of what is free.
 # A paused download holds the default; the rest comes as it is read (gVisor's own rule).
@@ -317,11 +321,17 @@ def xray(core: Path):
     # nothing took the whole upload into the memory of both. A server's small posts get as many more.
     dialer = transport / "splithttp/dialer.go"
     replace(dialer, "\txmuxClient.hold()\n\tgo func() {\n\t\tvar seq int64\n",
-            f"\txmuxClient.hold()\n\tunanswered := make(chan struct{{}}, max(4, {UPLOAD_SENT}/maxUploadSize)) // RawlineIOS\n"
+            f"\txmuxClient.hold()\n\tunanswered := make(chan struct{{}}, max(2, {UPLOAD_OWN}/maxUploadSize)) // RawlineIOS\n"
             "\tgo func() {\n\t\tvar seq int64\n")
     replace(dialer, "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n",
-            "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tunanswered <- struct{}{}\n"
-            "\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n\t\t\t\t\tdefer func() { <-unanswered }()\n")
+            "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tplace := unanswered\n"
+            "\t\t\t\tselect {\n\t\t\t\tcase place <- struct{}{}:\n\t\t\t\tdefault:\n"
+            "\t\t\t\t\tselect {\n\t\t\t\t\tcase place <- struct{}{}:\n"
+            "\t\t\t\t\tcase unansweredShared <- struct{}{}:\n\t\t\t\t\t\tplace = unansweredShared\n\t\t\t\t\t}\n\t\t\t\t}\n"
+            "\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n\t\t\t\t\tdefer func() { <-place }()\n")
+    with open(dialer, "a", encoding="utf-8", newline="\n") as file:
+        file.write("\n// RawlineIOS: the POSTs without an answer beyond each connection's own few.\n"
+                   f"var unansweredShared = make(chan struct{{}}, {UPLOAD_SENT // UPLOAD_POST})\n")
     # A UDP flow lasts as long as its SOCKS connection, which says nothing more: each side waited for that with 8 KB.
     quiet = "io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{%s}, make([]byte, 64))"
     replace(core / ".rawline/xray-core/proxy/socks/server.go", "io.Copy(buf.DiscardBytes, conn)", quiet % "conn")
@@ -384,6 +394,158 @@ def xray(core: Path):
             "\t\t\tselect {\n\t\t\tcase cache <- payload:\n")
     replace(kcp, "\tsize := c.DownlinkCapacity * 1024 * 1024 / c.Mtu / (1000 / c.Tti)\n",
             f"\tsize := min(c.DownlinkCapacity*1024*1024/c.Mtu/(1000/c.Tti), {packets})\n")
+
+
+def s3(core: Path):
+    """S3 Bypass (fedarisha): yamux over files of a bucket. Written for a server's memory: a window of 64 MB for each
+    stream, uploads without any limit, up to 64 files of 2 MB read at once. 40 paused downloads held 370 MB and six
+    uploads two gigabytes. A window grows here like the others', and both ways know an end."""
+    conn = core / ".rawline/xray-core/proxy/fedarisha/transport/conn.go"
+    text = conn.read_text(encoding="utf-8")
+
+    def edit(before: str, after: str):
+        nonlocal text
+        if text.count(before) != 1:
+            raise ValueError(f"Pinned source changed; review {conn}: {before!r} ({text.count(before)})")
+        text = text.replace(before, after)
+
+    edit("const uploadWorkers = 32\n", "const uploadWorkers = 8\n\n"
+         f"// RawlineIOS (patch_memory_ios.py)\nconst (\n\tmostFile  = {S3_FILE}\n\tmostAhead = {S3_AHEAD}\n)\n")
+    edit("\tmaxReadConcurrency = 48\n", "\tmaxReadConcurrency = 8\n")
+    edit("\tif cfg.MaxFileSize == 0 {\n\t\tcfg.MaxFileSize = DefaultMaxFileSize\n\t}\n",
+         "\tif cfg.MaxFileSize == 0 || cfg.MaxFileSize > mostFile {\n\t\tcfg.MaxFileSize = mostFile\n\t}\n")
+    # Up: Write waits while so much is on its way.
+    edit("\twriteMu  sync.Mutex\n", "\twriteMu  sync.Mutex\n\twriteCond *sync.Cond // RawlineIOS: pending has become less, or the connection is closed\n"
+         "\tpending  int        // written and not uploaded yet, under writeMu\n")
+    edit("\tc.readCond = sync.NewCond(&c.readMu)\n", "\tc.readCond = sync.NewCond(&c.readMu)\n\tc.writeCond = sync.NewCond(&c.writeMu)\n")
+    edit("\tc.writeMu.Lock()\n\tc.writeBuf.Write(b)\n",
+         "\tc.writeMu.Lock()\n\tfor c.pending >= mostAhead {\n\t\tif c.isClosed() {\n\t\t\tc.writeMu.Unlock()\n\t\t\treturn 0, net.ErrClosed\n\t\t}\n"
+         "\t\tc.writeCond.Wait()\n\t}\n\tc.pending += len(b)\n\tc.writeBuf.Write(b)\n")
+    edit("type uploadJob struct {\n\tpath string\n\tdata []byte\n}\n", "type uploadJob struct {\n\tpath string\n\tdata []byte\n\tsize int // of what was written\n}\n")
+    edit("uploadJob{path: path, data: encrypted}:", "uploadJob{path: path, data: encrypted, size: len(ch.data)}:")
+    # The queue was closed while a flush could still be sending to it, which is a panic. Its workers see the end themselves.
+    edit("\tfor job := range c.uploadQueue {\n\t\tt0 := time.Now()\n",
+         "\tfor {\n\t\tvar job uploadJob\n\t\tselect {\n\t\tcase job = <-c.uploadQueue:\n\t\tcase <-c.closed:\n\t\t\treturn\n\t\t}\n\t\tt0 := time.Now()\n")
+    edit("\t\terr := c.uploadWithTimeout(job.path, job.data)\n",
+         "\t\terr := c.uploadWithTimeout(job.path, job.data)\n\t\tc.writeMu.Lock()\n\t\tc.pending -= job.size\n\t\tc.writeMu.Unlock()\n\t\tc.writeCond.Broadcast()\n")
+    edit("\t\tclose(c.uploadQueue)\n\t\tc.uploadWg.Wait()\n\t\tc.readCond.Broadcast()\n",
+         "\t\tc.wake()\n\t\tc.uploadWg.Wait()\n")
+    # A compressor is a megabyte, made anew for every file.
+    edit("\tvar buf bytes.Buffer\n\tw, _ := flate.NewWriter(&buf, flate.BestSpeed)\n\tw.Write(data)\n\tw.Close()\n",
+         "\tvar buf bytes.Buffer\n\tw := compressors.Get().(*flate.Writer)\n\tw.Reset(&buf)\n\tw.Write(data)\n\tw.Close()\n\tcompressors.Put(w)\n")
+    # Down: files for so many bytes at a time, and one unpacked while it is read, not into a buffer.
+    edit("\treadBuf  bytes.Buffer\n", "\treadFrom io.Reader // RawlineIOS: the file being read, nil once it is\n")
+    edit("\tfor c.readBuf.Len() == 0 {\n\t\tselect {\n", "\tfor {\n\t\tif c.readFrom != nil {\n\t\t\tn, err := c.readFrom.Read(b)\n"
+         "\t\t\tif err != nil {\n\t\t\t\tc.readFrom = nil\n\t\t\t\tc.readCond.Broadcast()\n\t\t\t}\n"
+         "\t\t\tif err == io.EOF {\n\t\t\t\terr = nil\n\t\t\t}\n"
+         "\t\t\tif n > 0 || err != nil || len(b) == 0 {\n\t\t\t\treturn n, err\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tselect {\n")
+    edit("\n\treturn c.readBuf.Read(b)\n}\n", "}\n")
+    edit("func decodePayload(data []byte) ([]byte, error) {\n\tif len(data) == 0 {\n\t\treturn nil, nil\n\t}\n",
+         "func decodePayload(data []byte) (io.Reader, error) {\n\tif len(data) == 0 {\n\t\treturn nil, nil\n\t}\n")
+    edit("\t\tr := flate.NewReader(bytes.NewReader(data[1:]))\n\t\tdefer r.Close()\n\t\treturn io.ReadAll(r)\n\tdefault:\n\t\treturn data[1:], nil\n",
+         "\t\treturn flate.NewReader(bytes.NewReader(data[1:])), nil\n\tdefault:\n\t\treturn bytes.NewReader(data[1:]), nil\n")
+    edit("\t\tc.readMu.Lock()\n\t\tc.readBuf.Write(payload)\n\t\tc.readMu.Unlock()\n",
+         "\t\tc.readMu.Lock()\n\t\tfor c.readFrom != nil && !c.isClosed() {\n\t\t\tc.readCond.Wait()\n\t\t}\n"
+         "\t\tc.readFrom = payload\n\t\tc.readMu.Unlock()\n")
+    edit("\tpresent := make(map[uint64]struct{}, len(infos))\n", "\tpresent := make(map[uint64]int64, len(infos))\n")
+    edit("\t\t\tpresent[seq] = struct{}{}\n", "\t\t\tpresent[seq] = fi.Size\n")
+    edit("\t\tpresent[c.readSeq] = struct{}{}\n", "\t\tpresent[c.readSeq] = 0\n")
+    edit("\tfetching := 0\n", "\tfetching := 0\n\tvar ahead int64\n\tc.prefetchMu.Lock()\n\tfor _, data := range c.prefetchCache {\n\t\tahead += int64(len(data))\n\t}\n\tc.prefetchMu.Unlock()\n")
+    edit("\t\tif _, ok := present[seq]; !ok {\n\t\t\tcontinue // not written yet (a real hole) — skip, no 404\n\t\t}\n",
+         "\t\tsize, ok := present[seq]\n\t\tif !ok {\n\t\t\tcontinue // not written yet (a real hole) — skip, no 404\n\t\t}\n")
+    edit("\t\tfetching++\n\t\twg.Add(1)\n",
+         "\t\t// The one the reader waits for comes in any case.\n\t\tif seq != c.readSeq && ahead+size > mostAhead {\n\t\t\tbreak\n\t\t}\n\t\tahead += size\n"
+         "\t\tfetching++\n\t\twg.Add(1)\n")
+    text += """
+// RawlineIOS (patch_memory_ios.py)
+var compressors = sync.Pool{New: func() any {
+	w, _ := flate.NewWriter(io.Discard, flate.BestSpeed)
+	return w
+}}
+
+func (c *Conn) isClosed() bool {
+	select {
+	case <-c.closed:
+		return true
+	case <-c.ctx.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// wake is for whoever waits when the connection is closed: under the locks, or one that is about to would miss it.
+func (c *Conn) wake() {
+	c.readMu.Lock()
+	c.readCond.Broadcast()
+	c.readMu.Unlock()
+	c.writeMu.Lock()
+	c.writeCond.Broadcast()
+	c.writeMu.Unlock()
+}
+"""
+    conn.chmod(conn.stat().st_mode | stat.S_IWUSR)
+    conn.write_text(text, encoding="utf-8", newline="\n")
+    # ReadAll takes twice the file and more, and leaves the halves behind.
+    storage = conn.parent.parent / "storage/s3/s3.go"
+    replace(storage, "\tdefer out.Body.Close()\n\treturn io.ReadAll(out.Body)\n",
+            "\tdefer out.Body.Close()\n\tif size := aws.ToInt64(out.ContentLength); size > 0 && size <= 16<<20 {\n"
+            "\t\tdata := make([]byte, size)\n\t\t_, err = io.ReadFull(out.Body, data)\n\t\treturn data, err\n\t}\n\treturn io.ReadAll(out.Body)\n")
+
+    yamux = own_copy(core, "github.com/hashicorp/yamux")
+    growth(yamux, "yamux")
+    # An update comes a second and more after what it answers, so more is on its way than with the others, and a window
+    # read within five is a fast one.
+    grow = yamux / "growth.go"
+    replace(grow, f"growthBase   = {STREAM_START}\n", f"growthBase   = {S3_STREAM}\n")
+    replace(grow, f"growthMost   = {STREAM_FAST - STREAM_START} ", f"growthMost   = {MB} ")
+    replace(grow, f"growthBudget = {FAST_TOTAL}\n", f"growthBudget = {4 * MB}\n")
+    replace(grow, "growthPace   = time.Second ", "growthPace   = 5 * time.Second ")
+    stream = yamux / "stream.go"
+    replace(stream, "\trecvBuf  *bytes.Buffer\n", "\trecvBuf  *frames\n\tgrowth   streamGrowth // RawlineIOS (growth.go), guarded by recvLock\n")
+    replace(stream, "\tn, _ = s.recvBuf.Read(b)\n", "\tn, _ = s.recvBuf.Read(b)\n\ts.growth.read(n, s.recvBuf.Len() == 0)\n")
+    replace(stream, "\tmax := s.session.config.MaxStreamWindowSize\n\tvar bufLen uint32\n\ts.recvLock.Lock()\n",
+            "\tvar bufLen uint32\n\ts.recvLock.Lock()\n\tmax := min(s.session.config.MaxStreamWindowSize, growthBase+uint32(s.growth.extra))\n")
+    replace(stream, "\t\ts.recvBuf = bytes.NewBuffer(make([]byte, 0, length))\n", "\t\ts.recvBuf = new(frames)\n")
+    replace(stream, "\tcopiedLength, err := io.Copy(s.recvBuf, conn)\n", "\tcopiedLength, err := s.recvBuf.take(conn, int(length))\n")
+    replace(stream, '\t"bytes"\n', "")
+    with open(stream, "a", encoding="utf-8", newline="\n") as file:
+        file.write("""
+// frames is what a stream has received and nobody has read (RawlineIOS): each frame as it came. One buffer for all
+// of them was up to twice as large as what lay in it, and stayed so.
+type frames struct {
+	list [][]byte
+	size int
+}
+
+func (f *frames) Len() int { return f.size }
+
+func (f *frames) take(r io.Reader, size int) (int64, error) {
+	data := make([]byte, size)
+	n, err := io.ReadFull(r, data)
+	if n > 0 {
+		f.list = append(f.list, data[:n])
+		f.size += n
+	}
+	return int64(n), err
+}
+
+func (f *frames) Read(b []byte) (n int, err error) {
+	for n < len(b) && len(f.list) > 0 {
+		k := copy(b[n:], f.list[0])
+		n += k
+		if f.list[0] = f.list[0][k:]; len(f.list[0]) == 0 {
+			f.list[0] = nil
+			f.list = f.list[1:]
+		}
+	}
+	if len(f.list) == 0 {
+		f.list = nil
+	}
+	f.size -= n
+	return n, nil
+}
+""")
 
 
 def tun_stack(core: Path):
@@ -1088,5 +1250,5 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
 
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
-    for step in (http2, copying, quic, xray, tun_stack, netstacks, openconnect, others, relays):
+    for step in (http2, copying, quic, xray, s3, tun_stack, netstacks, openconnect, others, relays):
         step(root)

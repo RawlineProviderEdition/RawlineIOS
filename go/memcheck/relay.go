@@ -91,7 +91,9 @@ func relaySamples(dir string, port int) []sample {
 	}
 	olcrtc := func(transport string) sample {
 		room := fmt.Sprintf("https://%s:8443/memcheck%d", outside, port)
-		return sample{name: "olcrtc jitsi " + transport, relay: true, seconds: 10, link: "olcrtc://jitsi?" + transport + "@" + room + "#" + key, serve: func() {
+		// A picture carries little: 40 paused downloads fill the way for longer than ten seconds.
+		seconds := map[string]int{"datachannel": 10, "vp8channel": 30}[transport]
+		return sample{name: "olcrtc jitsi " + transport, relay: true, seconds: seconds, link: "olcrtc://jitsi?" + transport + "@" + room + "#" + key, serve: func() {
 			program("olcrtc", file("server.yaml", fmt.Sprintf("mode: srv\nauth: { provider: jitsi }\nroom: { id: %q }\ncrypto: { key: %q }\n"+
 				"net: { transport: %s, dns: \"8.8.8.8:53\" }\nudp: { enabled: true }\n", room, key, transport)))
 		}}
