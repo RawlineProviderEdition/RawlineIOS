@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// The services whose calls hand out a TURN relay. A relay has one form whatever service it comes from, so every
-/// transport that goes through TURN (TurnChoice.types) runs on any of them; the user names the service, or pastes a
-/// link of it, only when adding an account.
-enum TurnService: String, CaseIterable, Identifiable {
+/// transport that goes through TURN (TurnChoice.types) runs on any of them.
+enum TurnService: String, Identifiable {
     case teams, first, second
 
     var id: String { rawValue }
@@ -30,38 +29,6 @@ enum TurnService: String, CaseIterable, Identifiable {
         case .first: return "person.crop.circle"
         case .second: return "person.2.circle"
         }
-    }
-
-    /// What people call the service.
-    private var names: [String] {
-        switch self {
-        case .teams: return ["vk teams", "teams", "вк тимс", "тимс", "myteam"]
-        case .first: return ["vk", "vkontakte", "вк", "вконтакте"]
-        case .second: return ["max", "макс", "oneme"]
-        }
-    }
-
-    private var hosts: [String] {
-        switch self {
-        case .teams: return ["myteam.mail.ru", "teams.vk.com", "teams.vk.ru"]
-        case .first: return ["vk.com", "vk.ru", "vk.me", "vkontakte.ru"]
-        case .second: return ["max.ru", "oneme.ru"]
-        }
-    }
-
-    /// The services a typed name or a pasted link means.
-    static func matching(_ text: String) -> [TurnService] {
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return [] }
-        if query.contains("/") || query.contains("."), let host = Self.host(query) {
-            // Teams' own hosts are parts of the first service's: the more exact one wins.
-            return allCases.first { service in service.hosts.contains { host == $0 || host.hasSuffix("." + $0) } }.map { [$0] } ?? []
-        }
-        return allCases.filter { service in service.names.contains { $0.hasPrefix(query) } }
-    }
-
-    private static func host(_ text: String) -> String? {
-        URLComponents(string: text.contains("://") ? text : "https://" + text)?.host
     }
 }
 
@@ -130,7 +97,9 @@ struct TurnAccountSection: View {
     @ObservedObject private var events = AccountEvents.shared
     @ObservedObject private var second = MAXAccountStore.shared
     @State private var tick = 0
-    @State private var adding = false
+    @State private var unfolded = false
+    @State private var warning = false
+    @AppStorage("max-risk-accepted") private var riskAccepted = false
     @State private var signingIn: TurnSignIn?
     @State private var removing: TurnChoice?
 
@@ -147,10 +116,16 @@ struct TurnAccountSection: View {
                 row(.second(slot), title: second.title(slot), detail: second.detail(slot))
             }
             // The windows hang on this row alone: on the section they would hang on every row of it.
-            Button { adding = true } label: { Label("Добавить TURN аккаунт", systemImage: "plus") }
-                .sheet(isPresented: $adding) {
-                    AddTurnAccountView { choose($0) }.mobileThemed()
+            Button { withAnimation(.easeInOut(duration: 0.2)) { unfolded.toggle() } } label: {
+                HStack {
+                    Label("Добавить TURN аккаунт", systemImage: "plus")
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(unfolded ? 180 : 0))
                 }
+                .contentShape(Rectangle())
+            }
+            .accessibilityValue(unfolded ? Text("Развёрнуто") : Text("Свёрнуто"))
                 .sheet(item: $signingIn) { signIn in
                     TurnSignInView(signIn: signIn) { choose($0) }.mobileThemed()
                 }
@@ -162,6 +137,32 @@ struct TurnAccountSection: View {
                     }
                     Button("Отмена", role: .cancel) {}
                 } message: { Text("Он удалится с этого устройства для всех серверов.") }
+                .alert("Риск блокировки аккаунта", isPresented: $warning) {
+                    Button("Продолжить", role: .destructive) {
+                        riskAccepted = true
+                        // The window opens once the warning has gone.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { signIn(to: .second) }
+                    }
+                    Button("Отмена", role: .cancel) {}
+                } message: {
+                    Text("Туннель создаёт звонок в вашей группе неофициальными методами веб-клиента. Это нарушает правила сервиса и может привести к ограничению аккаунта. Используйте второстепенный.")
+                }
+            if unfolded {
+                ForEach([TurnService.first, .second]) { service in
+                    Button { if service == .second, !riskAccepted { warning = true } else { signIn(to: service) } } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: service.title)
+                                Text(verbatim: service.detail).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: service.symbol) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 12)
+                }
+            }
         } header: {
             Text("TURN аккаунт")
         } footer: {
@@ -174,6 +175,11 @@ struct TurnAccountSection: View {
     private var chosen: TurnChoice {
         _ = tick
         return TurnChoice.effective(profile)
+    }
+
+    private func signIn(to service: TurnService) {
+        unfolded = false
+        signingIn = TurnSignIn(service: service)
     }
 
     private func choose(_ choice: TurnChoice) {
@@ -223,90 +229,14 @@ enum TurnAccounts {
     }
 }
 
-/// A sign-in window to open: the service, and the slot whose account signs in again.
+/// A sign-in window to open: the service, and the slot whose account signs in again (nil: a new one).
 struct TurnSignIn: Identifiable, Hashable {
     let service: TurnService
     var slot: Int?
     var id: String { service.rawValue + "\(slot ?? 0)" }
 }
 
-/// «Добавить TURN аккаунт»: the service appears as its name or link is typed.
-struct AddTurnAccountView: View {
-    let done: (TurnChoice) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var signIn: TurnSignIn?
-    @State private var warning = false
-    @State private var opened = false
-    @FocusState private var typing: Bool
-    @AppStorage("max-risk-accepted") private var riskAccepted = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Название сервиса или ссылка", text: $query)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .focused($typing)
-                        .onSubmit { if let only = found.first, found.count == 1 { open(only) } }
-                    ForEach(found) { service in
-                        Button { open(service) } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: service.title)
-                                    Text(verbatim: service.detail).font(.footnote).foregroundStyle(.secondary)
-                                }
-                            } icon: { Image(systemName: service.symbol) }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if found.isEmpty, query.trimmingCharacters(in: .whitespaces).count > 1 {
-                        Text("Такой сервис пока не поддерживается").foregroundStyle(.secondary)
-                    }
-                } footer: {
-                    Text("Начните вводить название или вставьте ссылку сервиса: поддерживаемый появится в списке.")
-                }.mobileRow()
-            }
-            .mobileForm()
-            .navigationTitle("Добавить TURN аккаунт")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
-            .navigationDestination(isPresented: Binding(get: { signIn != nil }, set: { if !$0 { signIn = nil } })) {
-                if let signIn {
-                    TurnSignInPage(signIn: signIn) { choice in finish(choice) }
-                }
-            }
-            .alert("Риск блокировки аккаунта", isPresented: $warning) {
-                Button("Продолжить", role: .destructive) { riskAccepted = true; signIn = TurnSignIn(service: .second) }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Туннель создаёт звонок в вашей группе неофициальными методами веб-клиента. Это нарушает правила сервиса и может привести к ограничению аккаунта. Используйте второстепенный.")
-            }
-            .onAppear {
-                if !opened { opened = true; typing = true }
-            }
-        }
-    }
-
-    private var found: [TurnService] { TurnService.matching(query) }
-
-    private func open(_ service: TurnService) {
-        typing = false
-        switch service {
-        case .teams: finish(.teams)
-        case .first: signIn = TurnSignIn(service: .first)
-        case .second: if riskAccepted { signIn = TurnSignIn(service: .second) } else { warning = true }
-        }
-    }
-
-    private func finish(_ choice: TurnChoice) {
-        done(choice)
-        dismiss()
-    }
-}
-
-/// Signing in again from the server's list: the same page in a window of its own.
+/// Signing in from the server's list, for the first time or again: a window of its own.
 struct TurnSignInView: View {
     let signIn: TurnSignIn
     let done: (TurnChoice) -> Void
