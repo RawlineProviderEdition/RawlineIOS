@@ -1,6 +1,6 @@
 name: Upstream Sync
 
-# Tracks upstream releases or branch commits from ttrroyy/RawlineIOS into RawlineProviderEdition/RawlineIOS.
+# Tracks upstream releases or branch commits from ttrroyy/RawlineIOS into RawlineProviderEdition/RawlineProviderEditioniOS.
 
 on:
   schedule:
@@ -28,7 +28,7 @@ permissions:
 jobs:
   sync:
     name: Sync upstream RawlineIOS into Provider Edition
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:

@@ -381,8 +381,8 @@ struct AboutView: View {
             Section {
                 LabeledContent("Версия", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                 LabeledContent("RawlineCore", value: RliosCoreVersion())
-                Link(destination: URL(string: "https://github.com/RawlineProviderEdition/RawlineIOS")!) {
-                    LabeledContent("Исходный код", value: "github.com/RawlineProviderEdition/RawlineIOS")
+                Link(destination: URL(string: "https://github.com/RawlineProviderEdition/RawlineProviderEditioniOS")!) {
+                    LabeledContent("Исходный код", value: "github.com/RawlineProviderEdition/RawlineProviderEditioniOS")
                 }
                 LabeledContent("Лицензия", value: "GNU General Public License v3.0")
             }.mobileRow()

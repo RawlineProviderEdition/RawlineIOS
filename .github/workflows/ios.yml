@@ -15,7 +15,7 @@ concurrency:
 jobs:
   go-test:
     name: Go tests (rlios)
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -43,7 +43,7 @@ jobs:
 
   config-check:
     name: Configs pass the RawlineCore checkers
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -87,7 +87,7 @@ jobs:
 
   core:
     name: RawlineCore xcframework
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     runs-on: ${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     steps:
@@ -142,7 +142,7 @@ jobs:
 
   aivpn:
     name: AivpnCore xcframework (Rust)
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     runs-on: ${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
@@ -164,7 +164,7 @@ jobs:
 
   rust:
     name: Rust transport ${{ matrix.lib }}
-    if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
     needs: [aivpn]
     runs-on: ${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90

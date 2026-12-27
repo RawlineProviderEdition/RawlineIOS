@@ -25,7 +25,7 @@ commands:
                 https://github.com/*/*) REPO_URL="${CANDIDATE}" ;;
               esac
             fi
-            REPO_URL="${REPO_URL:-https://github.com/RawlineProviderEdition/RawlineIOS.git}"
+            REPO_URL="${REPO_URL:-https://github.com/RawlineProviderEdition/RawlineProviderEditioniOS.git}"
             SHA="${CIRCLE_SHA1:-<< pipeline.git.revision >>}"
             git init -q .
             git remote add origin "${REPO_URL}"

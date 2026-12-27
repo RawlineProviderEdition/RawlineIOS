@@ -1,6 +1,6 @@
 # Rawline Provider Edition (iOS)
 
-`RawlineProviderEdition/RawlineIOS` is the Provider Edition fork of [ttrroyy/RawlineIOS](https://github.com/ttrroyy/RawlineIOS). It adds persistent provider-managed subscription enforcement, INCY/Happ autorouting, pre-tunnel bootstrap DoH server address resolution, locked subscription request identity, and Happ/INCY `serverDescription` rendering while staying cleanly mergeable with upstream.
+`RawlineProviderEdition/RawlineProviderEditioniOS` is the Provider Edition fork of [ttrroyy/RawlineIOS](https://github.com/ttrroyy/RawlineIOS). It adds persistent provider-managed subscription enforcement, INCY/Happ autorouting, pre-tunnel bootstrap DoH server address resolution, locked subscription request identity, and Happ/INCY `serverDescription` rendering while staying cleanly mergeable with upstream.
 
 ## Managed Subscription Policy (`hide-url: 1`)
 
