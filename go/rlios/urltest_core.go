@@ -318,12 +318,32 @@ func startProbeCarriers(ctx context.Context, specs []CarrierSpec) (func(), error
 			stop()
 			return nil, err
 		}
-		if err := c.Start(ctx, spec, func(string) {}); err != nil {
+		exited := make(chan string, 1)
+		if err := c.Start(ctx, spec, func(line string) {
+			if strings.HasPrefix(line, "transport stopped:") {
+				select {
+				case exited <- strings.TrimSpace(strings.TrimPrefix(line, "transport stopped:")):
+				default:
+				}
+			} else if strings.HasPrefix(line, "CAPTCHA_SOLVE|") {
+				select {
+				case exited <- "VK confirmation required; connect this profile before testing":
+				default:
+				}
+			}
+		}); err != nil {
 			_ = c.Close()
 			stop()
 			return nil, err
 		}
 		started = append(started, c)
+		if err := waitProbeSOCKS(ctx, spec.SOCKSPort, spec.User, spec.Pass, exited, probeSOCKSStartupTimeout); err != nil {
+			stop()
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, errTestAborted
+			}
+			return nil, err
+		}
 	}
 	return stop, nil
 }

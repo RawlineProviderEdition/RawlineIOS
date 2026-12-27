@@ -291,7 +291,7 @@ struct MobileHomeView: View {
     private var cornerBar: some View {
         HStack {
             Menu {
-                Button { go(.routing) } label: { Label("Быстрое переключение маршрутизации", systemImage: "arrow.triangle.branch") }
+                Button { routeMenu = true } label: { Label("Быстрое переключение маршрутизации", systemImage: "arrow.triangle.branch") }
                 Button { go(.subscriptions) } label: { Label("Подписки и группы", systemImage: "list.bullet.rectangle") }
                 Button { go(.stats) } label: { Label("Скорость и соединения", systemImage: "chart.xyaxis.line") }
                 Button { go(.logs) } label: { Label("Журнал", systemImage: "doc.plaintext") }
@@ -489,8 +489,10 @@ struct MobileHomeView: View {
     /// The subscription whose route the tunnel takes: the selected server's (VPNController.routedSettings), not
     /// the group on screen.
     private var routeSubscription: Subscription? {
-        guard let group = store.selected?.group else { return nil }
-        return store.db.subscriptions.first { $0.id.uuidString == group }
+        if let group = store.selected?.group {
+            return store.db.subscriptions.first { $0.id.uuidString == group }
+        }
+        return subscription
     }
     private var providerManaged: Bool { routeSubscription?.isManaged == true }
     private var providerLocked: Bool { routeSubscription.map { $0.isManaged || ($0.route != nil && $0.useRoute != false) } ?? false }
@@ -508,7 +510,12 @@ struct MobileHomeView: View {
     }
 
     private var routingText: String {
-        if providerLocked { return String(localized: "Маршрутизация: провайдера") }
+        if providerLocked {
+            if let name = routeSubscription?.providerRouteDisplayName {
+                return String(localized: "Маршрутизация провайдера: \(name)")
+            }
+            return String(localized: "Маршрутизация провайдера")
+        }
         return String(localized: "Маршрутизация: \(routes.currentName)")
     }
 
@@ -530,7 +537,8 @@ struct MobileHomeView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "lock.fill").font(.system(size: 13))
-                                    Text("Маршрутизация провайдера").font(.geologica(15, .bold))
+                                    Text(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                        .font(.geologica(15, .bold))
                                 }
                                 Text("Управляется провайдером. Нажмите для просмотра правил в режиме чтения.")
                                     .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
@@ -551,7 +559,8 @@ struct MobileHomeView: View {
                                 useProviderRoute(true)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Маршрутизация провайдера").font(.geologica(15, .bold))
+                                    Text(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                        .font(.geologica(15, .bold))
                                     Text("Правила, которые прислала подписка. Чтобы отключить их, выберите другой профиль ниже.")
                                         .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
                                 }
@@ -934,10 +943,8 @@ struct ServerRow: View {
                     Text(split.rest).font(.geologica(17, .bold)).lineLimit(1)
                     if warp { WarpMark() }
                 }
-                if let description = profile.serverDescription, !description.isEmpty {
-                    Text(description).font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
-                }
-                Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
+                Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted)
+                    .lineLimit(showingDescription ? 2 : 1)
             }
             .padding(.leading, 12).padding(.vertical, 10)
             Spacer(minLength: 6)
@@ -963,9 +970,16 @@ struct ServerRow: View {
         .movesAsOne()
     }
 
+    private var showingDescription: Bool {
+        if let exitInfo, !exitInfo.isEmpty { return false }
+        if !profile.supported, profile.note != nil { return false }
+        return !(profile.serverDescription ?? "").isEmpty
+    }
+
     private var subtitle: String {
         if let exitInfo, !exitInfo.isEmpty { return exitInfo }
         if !profile.supported, let note = profile.note { return note }
+        if let description = profile.serverDescription, !description.isEmpty { return description }
         return ProtocolLabel.of(profile)
     }
 

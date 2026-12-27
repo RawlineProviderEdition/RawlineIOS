@@ -116,6 +116,30 @@ func runTests() throws {
     check(RequestIdentity.formatDefaultUserAgent(commitHash: "abc1234") == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92-abc1234", "UA appends commit hash")
     check(RequestIdentity.formatDefaultUserAgent(commitHash: "$(RAWLINE_BUILD_COMMIT_HASH)") == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", "UA ignores unexpanded Xcode var")
 
+    // 8. Managed subscription name sanitization & provider route display name
+    var domainSub = Subscription(name: "yslgod.onlyme.lol", url: "https://yslgod.onlyme.lol/sub/secret")
+    ManagedSubscriptionPolicy.applyHideURLHeader(to: &domainSub, hideURLEnabled: true, nowSeconds: 3000)
+    check(domainSub.name == ManagedSubscriptionPolicy.defaultManagedName, "managed activation replaces domain name with safe fallback")
+    check(!domainSub.name.localizedCaseInsensitiveContains("yslgod.onlyme.lol"), "managed name never leaks host")
+
+    ManagedSubscriptionPolicy.sanitizeManagedName(for: &domainSub, preferredTitle: "My VPN")
+    check(domainSub.name == "My VPN", "safe provider title replaces default managed placeholder")
+
+    var leakyTitleSub = Subscription(name: "yslgod.onlyme.lol", url: "https://yslgod.onlyme.lol/sub/secret")
+    ManagedSubscriptionPolicy.sanitizeManagedName(for: &leakyTitleSub, preferredTitle: "https://yslgod.onlyme.lol")
+    check(leakyTitleSub.name == ManagedSubscriptionPolicy.defaultManagedName, "leaky preferred title falls back to default managed name")
+
+    let redactedUpper = ManagedSubscriptionPolicy.sanitizeErrorMessage("YSLGOD.ONLYME.LOL: failed", managedURL: "https://yslgod.onlyme.lol/sub")
+    check(!redactedUpper.localizedCaseInsensitiveContains("yslgod.onlyme.lol"), "error sanitization redacts host case-insensitively")
+
+    var routeNamedSub = Subscription(name: "My VPN", url: "https://example.com/sub")
+    routeNamedSub.route = #"{"name":"Incy RU Direct","global_proxy":true,"rules":[]}"#
+    routeNamedSub.routingProvider = "Incy"
+    check(routeNamedSub.providerRouteDisplayName == "Incy RU Direct", "providerRouteDisplayName reads JSON route name")
+    routeNamedSub.route = #"{"global_proxy":true,"rules":[]}"#
+    check(routeNamedSub.providerRouteDisplayName == "INCY", "providerRouteDisplayName falls back to provider name")
+
+
 }
 
 try runTests()

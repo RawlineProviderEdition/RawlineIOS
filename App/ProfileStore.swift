@@ -162,7 +162,9 @@ final class ProfileStore: ObservableObject {
            let link = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let content = link["data"] as? String {
             let encrypted = link["encrypted"] as? Bool ?? false
             if let url = URL(string: content), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), !content.contains("\n") {
-                let name = (link["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (link["provider"] as? String ?? url.host ?? "")
+                let explicitName = (link["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (link["provider"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                let name = explicitName ?? (encrypted ? ManagedSubscriptionPolicy.defaultManagedName : (url.host ?? ""))
                 await addSubscription(url: content, name: name, hidden: encrypted)
             } else if content != trimmed {
                 await importText(content)
@@ -268,7 +270,16 @@ final class ProfileStore: ObservableObject {
             await update(existing)
             return
         }
-        var sub = Subscription(name: name ?? URL(string: url)?.host ?? url, url: url)
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let initialName: String
+        if !trimmedName.isEmpty && (!hidden || !ManagedSubscriptionPolicy.nameLeaksManagedHost(trimmedName, managedURL: url)) {
+            initialName = trimmedName
+        } else if hidden {
+            initialName = ManagedSubscriptionPolicy.defaultManagedName
+        } else {
+            initialName = URL(string: url)?.host ?? url
+        }
+        var sub = Subscription(name: initialName, url: url)
         if hidden { sub.hidden = true }
         db.subscriptions.append(sub)
         persist()
@@ -313,6 +324,17 @@ final class ProfileStore: ObservableObject {
             let hideURL = ManagedSubscriptionPolicy.parseHideURLHeader(headers) || info?.hideURL == true
             let wasManaged = sub.isManaged
             let willBeManaged = wasManaged || hideURL
+            if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
+                if willBeManaged {
+                    ManagedSubscriptionPolicy.applyHideURLHeader(to: &db.subscriptions[i], hideURLEnabled: hideURL)
+                    ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i], preferredTitle: info?.title)
+                    persist()
+                } else if let title = info?.title, !title.isEmpty,
+                          [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host, ManagedSubscriptionPolicy.defaultManagedName].contains(db.subscriptions[i].name) {
+                    db.subscriptions[i].name = title
+                    persist()
+                }
+            }
             let timeout = sub.timeoutSeconds ?? settings.subscriptionTimeout
             let routeEnvelopeJSON = await Task.detached {
                 RliosResolveSubscriptionRoute(headerJSON, text, effectiveUA, timeout, willBeManaged)
@@ -342,6 +364,7 @@ final class ProfileStore: ObservableObject {
                     let reason = routeFailure ?? "Provider routing policy is missing or invalid for managed subscription"
                     if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
                         ManagedSubscriptionPolicy.applyHideURLHeader(to: &db.subscriptions[i], hideURLEnabled: hideURL)
+                        ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i], preferredTitle: info?.title)
                         db.subscriptions[i].policyState = ManagedPolicyState.invalid.rawValue
                         db.subscriptions[i].lastError = ManagedSubscriptionPolicy.sanitizeErrorMessage(reason, managedURL: sub.url)
                         persist()
@@ -461,7 +484,10 @@ final class ProfileStore: ObservableObject {
                     )
                     db.subscriptions[i].policyUpdatedAt = Int64(Date().timeIntervalSince1970)
                 }
-                if let title = info?.title, !title.isEmpty, [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host].contains(db.subscriptions[i].name) {
+                if db.subscriptions[i].isManaged {
+                    ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i], preferredTitle: info?.title)
+                } else if let title = info?.title, !title.isEmpty,
+                          [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host, ManagedSubscriptionPolicy.defaultManagedName].contains(db.subscriptions[i].name) {
                     db.subscriptions[i].name = title
                 }
             }
@@ -470,27 +496,37 @@ final class ProfileStore: ObservableObject {
             Self.fetchProviderGeo(route)
             // The tunnel runs under this routing: it takes the new one, as on Android.
             if sub.useRoute != false, (sub.route ?? "") != route, selected?.group == sub.id.uuidString { routeChanges += 1 }
+            let displayName = db.subscriptions.first(where: { $0.id == sub.id })?.name ?? sub.name
             let count = fresh.count, filtered = await applyCountries(sub.id)
             switch filtered {
-            case .some(0) where unfit == 0: message = String(localized: "\(sub.name): \(count) серверов")
+            case .some(0) where unfit == 0: message = String(localized: "\(displayName): \(count) серверов")
             case .some(let tested):
                 let out = tested + unfit
-                message = String(localized: "\(sub.name): \(count - tested) серверов, по стране убрано \(out)")
+                message = String(localized: "\(displayName): \(count - tested) серверов, по стране убрано \(out)")
             case .none where unfit > 0:
-                message = String(localized: "\(sub.name): по стране убрано \(unfit), остальные серверы тоже не подходят под фильтр, но оставлены")
-            case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
+                message = String(localized: "\(displayName): по стране убрано \(unfit), остальные серверы тоже не подходят под фильтр, но оставлены")
+            case .none: message = String(localized: "\(displayName): ни один сервер не подходит под фильтр стран, список оставлен")
             }
         } catch {
             // A load the system broke off (the view that started it went away) is no failure of the subscription.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-            let safeError = sub.isManaged
-                ? ManagedSubscriptionPolicy.sanitizeErrorMessage(error.localizedDescription, managedURL: sub.url)
+            let current = db.subscriptions.first(where: { $0.id == sub.id }) ?? sub
+            let isProtected = current.isManaged || sub.isManaged || current.hidden == true
+            let safeError = isProtected
+                ? ManagedSubscriptionPolicy.sanitizeErrorMessage(error.localizedDescription, managedURL: current.url)
                 : error.localizedDescription
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
+                if isProtected {
+                    ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i])
+                }
                 db.subscriptions[i].lastError = safeError
                 persist()
             }
-            message = "\(sub.name): \(safeError)"
+            let displayName = db.subscriptions.first(where: { $0.id == sub.id })?.name ?? current.name
+            let rawMessage = "\(displayName): \(safeError)"
+            message = isProtected
+                ? ManagedSubscriptionPolicy.sanitizeErrorMessage(rawMessage, managedURL: current.url)
+                : rawMessage
         }
     }
 

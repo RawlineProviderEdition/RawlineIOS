@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +255,138 @@ func TestManagedBuildConfigEnforcement(t *testing.T) {
 		if _, hasAPI := exp["clash_api"]; hasAPI {
 			t.Fatalf("expected clash_api/dashboard/stats to be disabled in managed mode")
 		}
+	}
+}
+
+func TestIncyAutoroutingDNSSelectionAndFakeIP(t *testing.T) {
+	// NAT64 wrapping public IPv4 is public; NAT64 wrapping loopback is non-public.
+	if !isPublicIP(netip.MustParseAddr("64:ff9b::101:101")) {
+		t.Fatalf("expected NAT64 public IPv4 to be public")
+	}
+	if isPublicIP(netip.MustParseAddr("64:ff9b::7f00:1")) {
+		t.Fatalf("expected NAT64 loopback IPv4 to be non-public")
+	}
+
+	// Literal FakeIP URLs must still be blocked in validateRemoteHTTPSURL.
+	if _, err := validateRemoteHTTPSURL("https://198.18.0.1/route.json"); err == nil {
+		t.Fatalf("expected literal FakeIPv4 URL to be rejected")
+	}
+	if _, err := validateRemoteHTTPSURL("https://[fc00::1]/route.json"); err == nil {
+		t.Fatalf("expected literal FakeIPv6 URL to be rejected")
+	}
+
+	// Dual-stack response with one non-public IP and one public IP keeps only the public IP.
+	got, err := selectAutoroutingDialIPs([]netip.Addr{
+		netip.MustParseAddr("127.0.0.1"),
+		netip.MustParseAddr("1.1.1.1"),
+	}, false)
+	if err != nil || len(got) != 1 || got[0].String() != "1.1.1.1" {
+		t.Fatalf("expected public IP filter to keep 1.1.1.1, got %v err=%v", got, err)
+	}
+
+	// DNS returning VPN FakeIP (198.18.0.0/15 or fc00::/18) is allowed for domain hostnames.
+	gotFake4, err := selectAutoroutingDialIPs([]netip.Addr{netip.MustParseAddr("198.18.0.42")}, false)
+	if err != nil || len(gotFake4) != 1 {
+		t.Fatalf("expected FakeIPv4 DNS to be permitted, got %v err=%v", gotFake4, err)
+	}
+	gotFake6, err := selectAutoroutingDialIPs([]netip.Addr{netip.MustParseAddr("fc00::42")}, false)
+	if err != nil || len(gotFake6) != 1 {
+		t.Fatalf("expected FakeIPv6 DNS to be permitted, got %v err=%v", gotFake6, err)
+	}
+
+	// Private LAN/loopback DNS without an active VPN must still be blocked.
+	if _, err := selectAutoroutingDialIPs([]netip.Addr{netip.MustParseAddr("192.168.1.1")}, false); err == nil {
+		t.Fatalf("expected RFC1918 DNS without VPN to be blocked")
+	}
+	if _, err := selectAutoroutingDialIPs([]netip.Addr{netip.MustParseAddr("127.0.0.1")}, false); err == nil {
+		t.Fatalf("expected loopback DNS without VPN to be blocked")
+	}
+
+	// Active VPN (skipDNSCheck=true) allows tunnel-routed DNS results.
+	gotVPN, err := selectAutoroutingDialIPs([]netip.Addr{netip.MustParseAddr("10.0.0.2")}, true)
+	if err != nil || len(gotVPN) != 1 {
+		t.Fatalf("expected active VPN DNS skip to allow resolved IP, got %v err=%v", gotVPN, err)
+	}
+
+	// Comment-style #autorouting: line in body is extracted.
+	body := "#autorouting: incy://autorouting/onadd/https://cdn.example.com/r.json\nvless://abc"
+	if v := findAutoroutingValue(map[string]string{}, body); v != "incy://autorouting/onadd/https://cdn.example.com/r.json" {
+		t.Fatalf("expected #autorouting comment value, got %q", v)
+	}
+}
+
+func TestWaitProbeSOCKSDelayedStartup(t *testing.T) {
+	// Reserve a free loopback port, then close it so the listener opens after a delay.
+	tmp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	port := tmp.Addr().(*net.TCPAddr).Port
+	_ = tmp.Close()
+
+	const user, pass = "probe-user", "probe-pass"
+	// Start a mock authenticated SOCKS5 bridge on a fresh port after 200ms.
+	lnCh := make(chan net.Listener, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		ln, lerr := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if lerr != nil {
+			return
+		}
+		lnCh <- ln
+		for {
+			conn, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				var hdr [3]byte
+				if _, rerr := io.ReadFull(c, hdr[:]); rerr != nil {
+					return
+				}
+				_, _ = c.Write([]byte{0x05, 0x02})
+				var verLen [2]byte
+				if _, rerr := io.ReadFull(c, verLen[:]); rerr != nil {
+					return
+				}
+				u := make([]byte, verLen[1])
+				if _, rerr := io.ReadFull(c, u); rerr != nil {
+					return
+				}
+				var pLen [1]byte
+				if _, rerr := io.ReadFull(c, pLen[:]); rerr != nil {
+					return
+				}
+				p := make([]byte, pLen[0])
+				if _, rerr := io.ReadFull(c, p); rerr != nil {
+					return
+				}
+				if string(u) == user && string(p) == pass {
+					_, _ = c.Write([]byte{0x01, 0x00})
+				} else {
+					_, _ = c.Write([]byte{0x01, 0x01})
+				}
+			}(conn)
+		}
+	}()
+	defer func() {
+		select {
+		case ln := <-lnCh:
+			_ = ln.Close()
+		default:
+		}
+	}()
+
+	exited := make(chan string, 1)
+	if err := waitProbeSOCKS(context.Background(), port, user, pass, exited, 3*time.Second); err != nil {
+		t.Fatalf("waitProbeSOCKS failed for delayed listener: %v", err)
+	}
+
+	// Early carrier exit fails immediately without waiting for timeout.
+	exited2 := make(chan string, 1)
+	exited2 <- "room closed"
+	if err := waitProbeSOCKS(context.Background(), 1, user, pass, exited2, 3*time.Second); err == nil || !strings.Contains(err.Error(), "room closed") {
+		t.Fatalf("expected early exit error, got %v", err)
 	}
 }

@@ -101,17 +101,21 @@ struct SubscriptionView: View {
             Section {
                 Toggle("Обновлять автоматически", isOn: Binding(get: { sub.autoUpdate != false }, set: { sub.autoUpdate = $0 }))
                 if sub.isManaged {
-                    Toggle("Маршрутизация провайдера", isOn: .constant(true))
+                    Toggle(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"), isOn: .constant(true))
                         .disabled(true)
                     if sub.route != nil {
-                        NavigationLink("Просмотр маршрутизации провайдера") {
+                        NavigationLink {
                             ProviderRouteDetailView(subscription: sub)
+                        } label: {
+                            LabeledContent("Профиль маршрутизации", value: sub.providerRouteDisplayName ?? String(localized: "Провайдер"))
                         }
                     }
                 } else if sub.route != nil {
-                    Toggle("Маршрутизация провайдера", isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
-                    NavigationLink("Просмотр маршрутизации провайдера") {
+                    Toggle(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"), isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
+                    NavigationLink {
                         ProviderRouteDetailView(subscription: sub)
+                    } label: {
+                        LabeledContent("Профиль маршрутизации", value: sub.providerRouteDisplayName ?? String(localized: "Провайдер"))
                     }
                 }
             } footer: {

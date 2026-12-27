@@ -146,7 +146,7 @@ struct ProviderRouteDetailView: View {
             }
         }
         .mobileForm()
-        .navigationTitle("Маршрутизация провайдера")
+        .navigationTitle(subscription.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

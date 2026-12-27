@@ -20,6 +20,42 @@ enum ManagedPolicyState: String, Codable {
 /// - SHA-256 policy digests and safe error redaction.
 enum ManagedSubscriptionPolicy {
     static let headerHideURL = "hide-url"
+    static let defaultManagedName = "Подписка провайдера"
+
+    /// Returns true if `name` is empty or exposes the managed subscription URL or hostname.
+    static func nameLeaksManagedHost(_ name: String, managedURL: String) -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedName.isEmpty { return true }
+        let trimmedURL = managedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else { return false }
+        if trimmedName.range(of: trimmedURL, options: .caseInsensitive) != nil {
+            return true
+        }
+        if let host = URL(string: trimmedURL)?.host?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !host.isEmpty,
+           trimmedName.range(of: host, options: .caseInsensitive) != nil {
+            return true
+        }
+        return false
+    }
+
+    /// Ensures a managed subscription's display name never exposes its domain or URL.
+    /// Uses `preferredTitle` (from provider metadata) when non-empty and safe; otherwise falls back to `defaultManagedName`.
+    static func sanitizeManagedName(for subscription: inout Subscription, preferredTitle: String? = nil) {
+        let candidate = preferredTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let current = subscription.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentLeaks = nameLeaksManagedHost(current, managedURL: subscription.url)
+        let currentIsPlaceholder = current.isEmpty || current == defaultManagedName
+        if !candidate.isEmpty && !nameLeaksManagedHost(candidate, managedURL: subscription.url) {
+            if currentLeaks || currentIsPlaceholder {
+                subscription.name = candidate
+            }
+            return
+        }
+        if currentLeaks {
+            subscription.name = defaultManagedName
+        }
+    }
 
     /// Strictly accepts "1" (ignoring surrounding whitespace); rejects "0", "true", empty, etc.
     static func isHideURLEnabled(_ rawValue: String?) -> Bool {
@@ -64,6 +100,7 @@ enum ManagedSubscriptionPolicy {
         subscription.useRoute = true
         subscription.allowInsecureRequests = nil
         subscription.userAgent = nil
+        sanitizeManagedName(for: &subscription)
     }
 
     /// Copies all provider-owned policy fields from `source` onto `target` when saving harmless user edits.
@@ -98,9 +135,9 @@ enum ManagedSubscriptionPolicy {
         var out = text
         let trimmed = managedURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            out = out.replacingOccurrences(of: trimmed, with: "[redacted]")
+            out = out.replacingOccurrences(of: trimmed, with: "[redacted]", options: .caseInsensitive)
             if let host = URL(string: trimmed)?.host, !host.isEmpty {
-                out = out.replacingOccurrences(of: host, with: "[redacted-host]")
+                out = out.replacingOccurrences(of: host, with: "[redacted-host]", options: .caseInsensitive)
             }
         }
         out = out.replacingOccurrences(
@@ -422,5 +459,28 @@ enum RequestIdentity {
     static func defaultUserAgent() -> String {
         let hash = Bundle.main.object(forInfoDictionaryKey: "RAWLINE_BUILD_COMMIT_HASH") as? String
         return formatDefaultUserAgent(commitHash: hash)
+    }
+}
+
+extension Subscription {
+    /// Display name of the subscription's provider routing profile, reading `name`/`Name`
+    /// from the stored provider route JSON and falling back to `routingProvider` (INCY / Happ).
+    var providerRouteDisplayName: String? {
+        if let raw = route, let data = raw.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["name", "Name"] {
+                if let n = (obj[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+                    return n
+                }
+            }
+        }
+        if let provider = routingProvider?.trimmingCharacters(in: .whitespacesAndNewlines), !provider.isEmpty {
+            switch provider.lowercased() {
+            case "incy": return "INCY"
+            case "happ": return "Happ"
+            default: return provider
+            }
+        }
+        return nil
     }
 }

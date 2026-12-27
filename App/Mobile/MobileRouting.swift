@@ -17,8 +17,31 @@ struct MobileRoutingView: View {
     @State private var loading = false
     @State private var testing = false
 
+    private var managedSubscription: Subscription? {
+        guard let sub = SubscriptionAccessPolicy.subscription(for: store.selected, in: store.db.subscriptions),
+              sub.isManaged else { return nil }
+        return sub
+    }
+
     var body: some View {
         Form {
+            if let managedSub = managedSubscription {
+                Section {
+                    NavigationLink {
+                        ProviderRouteDetailView(subscription: managedSub)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock.fill").foregroundStyle(palette.accent)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(managedSub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                    .font(.geologica(15, .bold))
+                                Text("Управляется провайдером. Изменение или отключение недоступно; нажмите для просмотра правил.")
+                                    .font(.geologica(12)).foregroundStyle(palette.muted)
+                            }
+                        }
+                    }
+                } header: { Text("Активная маршрутизация") }.mobileRow()
+            }
             Section {
                 card(nil)
                 ForEach(routes.profiles) { card($0) }
@@ -30,7 +53,11 @@ struct MobileRoutingView: View {
                 .buttonStyle(PressScale())
                 .cardRow()
             } header: { Text("Профили") } footer: {
-                Text("Нажмите на профиль, чтобы включить его. Удерживайте, чтобы переставить. Если подписка пришла со своей маршрутизацией, работает она: переключиться можно на главном экране, в окне «Маршрутизирующий профиль».")
+                if managedSubscription != nil {
+                    Text("Для выбранной управляемой подписки действует обязательная маршрутизация провайдера; пользовательские профили применяются только к неуправляемым серверам.")
+                } else {
+                    Text("Нажмите на профиль, чтобы включить его. Удерживайте, чтобы переставить. Если подписка пришла со своей маршрутизацией, работает она: переключиться можно на главном экране, в окне «Маршрутизирующий профиль».")
+                }
             }
             general
             Section {
@@ -97,10 +124,11 @@ struct MobileRoutingView: View {
     }
 
     private func card(_ profile: RouteProfileModel?) -> some View {
-        let current = routes.currentID == profile?.id
+        let locked = managedSubscription != nil
+        let current = !locked && routes.currentID == profile?.id
         return HStack(spacing: 4) {
             Button {
-                guard !current else { return }
+                guard !locked, !current else { return }
                 routes.currentID = profile?.id
                 store.message = String(localized: "Маршрутизирующий профиль: \(routes.currentName)")
                 reload()

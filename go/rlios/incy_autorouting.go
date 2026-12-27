@@ -40,8 +40,12 @@ var (
 	remoteRoutingLinkRe = regexp.MustCompile(`(?i)^(?:incy|happ)://routing/(add|onadd)(?:/|\?url=)((?:https://|https%3a%2f%2f).*)$`)
 	autoroutingLineRe   = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://autorouting/\S+`)
 	remoteRoutingLineRe = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://routing/(?:add|onadd)(?:/|\?url=)(?:https://|https%3a%2f%2f)\S+`)
-	cgnatPrefix         = netip.MustParsePrefix("100.64.0.0/10")
-	benchmarkPrefix     = netip.MustParsePrefix("198.18.0.0/15")
+	autoroutingCommentRe = regexp.MustCompile(`(?im)^\s*#\s*autorouting\s*:\s*(\S+)`)
+	cgnatPrefix          = netip.MustParsePrefix("100.64.0.0/10")
+	benchmarkPrefix      = netip.MustParsePrefix("198.18.0.0/15")
+	fakeIPv4Prefix       = benchmarkPrefix
+	fakeIPv6Prefix       = netip.MustParsePrefix("fc00::/18")
+	nat64Prefix          = netip.MustParsePrefix("64:ff9b::/96")
 	docIPv4Prefixes     = []netip.Prefix{
 		netip.MustParsePrefix("192.0.2.0/24"),
 		netip.MustParsePrefix("198.51.100.0/24"),
@@ -118,7 +122,106 @@ func isPublicIP(addr netip.Addr) bool {
 	if docIPv6Prefix.Contains(addr) {
 		return false
 	}
+	// Carrier DNS64/NAT64 (64:ff9b::/96): validate the embedded IPv4 address.
+	if nat64Prefix.Contains(addr) {
+		b := addr.As16()
+		v4 := netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
+		return isPublicIP(v4)
+	}
 	return true
+}
+
+// isFakeIP reports whether addr falls within standard VPN/proxy TUN FakeIP ranges
+// (RFC 2544 198.18.0.0/15 or sing-box/Clash IPv6 FakeIP fc00::/18).
+func isFakeIP(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	addr = addr.Unmap()
+	return fakeIPv4Prefix.Contains(addr) || fakeIPv6Prefix.Contains(addr)
+}
+
+// hasActiveVPNInterface reports whether the device currently has an active VPN tunnel
+// interface (UP non-loopback utun/tun/ppp/wg interface with a non-link-local IP address),
+// matching Android IncyAutoroutingFetcher's hasActiveVpnTransport().
+func hasActiveVPNInterface() bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		name := strings.ToLower(iface.Name)
+		isVPN := strings.HasPrefix(name, "utun") ||
+			strings.HasPrefix(name, "tun") ||
+			strings.HasPrefix(name, "ppp") ||
+			strings.HasPrefix(name, "wg")
+		if !isVPN {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			addr, ok := netip.AddrFromSlice(ip)
+			if !ok {
+				continue
+			}
+			addr = addr.Unmap()
+			// Ignore Apple's idle background utun interfaces that only have link-local fe80:: addresses.
+			if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsLoopback() || addr.IsUnspecified() {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// selectAutoroutingDialIPs filters DNS results for an HTTPS autorouting domain hostname.
+// When skipDNSCheck is true (active VPN tunnel), all resolved IPs are allowed so FakeIP
+// and tunnel-routed DNS work (matching Android's skipDnsCheck). Otherwise globally public
+// IPs are preferred (ignoring individual non-public records in dual-stack responses), and
+// VPN FakeIP answers (198.18.0.0/15, fc00::/18) are permitted when no public IP is returned.
+func selectAutoroutingDialIPs(ips []netip.Addr, skipDNSCheck bool) ([]netip.Addr, error) {
+	if len(ips) == 0 {
+		return nil, errors.New("no IP addresses resolved")
+	}
+	if skipDNSCheck {
+		return ips, nil
+	}
+	var publicIPs []netip.Addr
+	for _, ip := range ips {
+		if isPublicIP(ip) {
+			publicIPs = append(publicIPs, ip)
+		}
+	}
+	if len(publicIPs) > 0 {
+		return publicIPs, nil
+	}
+	var fakeIPs []netip.Addr
+	for _, ip := range ips {
+		if isFakeIP(ip) {
+			fakeIPs = append(fakeIPs, ip)
+		}
+	}
+	if len(fakeIPs) > 0 {
+		return fakeIPs, nil
+	}
+	return nil, errors.New("blocked non-public DNS resolution")
 }
 
 // validateRemoteHTTPSURL enforces strict HTTPS syntax, forbids credentials/localhost/control chars,
@@ -225,12 +328,16 @@ func findAutoroutingValue(headers map[string]string, body string) string {
 	if m := remoteRoutingLineRe.FindString(decodedBody); m != "" {
 		return strings.TrimSpace(m)
 	}
+	if m := autoroutingCommentRe.FindStringSubmatch(decodedBody); len(m) > 1 {
+		return strings.TrimSpace(m[1])
+	}
 	return ""
 }
 
 // safeHTTPSClient builds an HTTP client that enforces HTTPS-only, validates every redirect hop,
-// and resolves DNS manually to verify all target IPs are globally public before dialing.
-func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
+// blocks literal non-public IP destinations unconditionally, and checks resolved DNS IPs
+// (allowing FakeIP/tunnel-routed DNS when skipDNSCheck is true for active VPNs, matching Android).
+func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool, skipDNSCheck bool) *http.Client {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
@@ -257,18 +364,12 @@ func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
 			if err != nil {
 				return nil, err
 			}
-			var publicIPs []netip.Addr
-			for _, ip := range ips {
-				if !isPublicIP(ip) {
-					return nil, errors.New("blocked non-public DNS resolution")
-				}
-				publicIPs = append(publicIPs, ip)
-			}
-			if len(publicIPs) == 0 {
-				return nil, errors.New("no public IP addresses resolved")
+			targetIPs, err := selectAutoroutingDialIPs(ips, skipDNSCheck)
+			if err != nil {
+				return nil, err
 			}
 			var lastErr error
-			for _, ip := range publicIPs {
+			for _, ip := range targetIPs {
 				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 				if derr == nil {
 					return conn, nil
@@ -346,13 +447,14 @@ func fetchIncyAutorouting(rawURL, userAgent string, timeoutSeconds int) (*Provid
 		timeoutSeconds = 30
 	}
 	timeout := time.Duration(timeoutSeconds) * time.Second
-	route, finalURL, err := fetchRemoteAutoroutingWithClient(rawURL, userAgent, safeHTTPSClient(timeout, false))
+	skipDNSCheck := hasActiveVPNInterface()
+	route, finalURL, err := fetchRemoteAutoroutingWithClient(rawURL, userAgent, safeHTTPSClient(timeout, false, skipDNSCheck))
 	if err == nil {
 		return route, finalURL, nil
 	}
 	// Retry once over HTTP/1.1 when HTTP/2 is disrupted by middleboxes.
 	if strings.Contains(err.Error(), "autorouting fetch failed") {
-		if route2, finalURL2, err2 := fetchRemoteAutoroutingWithClient(rawURL, userAgent, safeHTTPSClient(timeout, true)); err2 == nil {
+		if route2, finalURL2, err2 := fetchRemoteAutoroutingWithClient(rawURL, userAgent, safeHTTPSClient(timeout, true, skipDNSCheck)); err2 == nil {
 			return route2, finalURL2, nil
 		}
 	}
