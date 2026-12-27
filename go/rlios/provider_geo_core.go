@@ -69,7 +69,7 @@ func fetchGeoLists(link string, lists map[string]string) error {
 	if _, err := validateRemoteHTTPSURL(link); err != nil {
 		return fmt.Errorf("geo: %w", err)
 	}
-	client := safeHTTPSClient(3*time.Minute, false)
+	client := safeHTTPSClient(3*time.Minute, false, hasActiveVPNInterface())
 	response, err := client.Get(link)
 	if err != nil {
 		return err
