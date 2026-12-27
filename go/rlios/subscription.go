@@ -453,6 +453,7 @@ type SubscriptionInfo struct {
 	WebURL        string `json:"web_url,omitempty"`
 	SupportURL    string `json:"support_url,omitempty"`
 	Announce      string `json:"announce,omitempty"`
+	HideURL       bool   `json:"hide_url,omitempty"`
 }
 
 var base64Like = regexp.MustCompile(`^[A-Za-z0-9+/_-]+={0,2}$`)
@@ -530,6 +531,7 @@ func SubscriptionMetadata(headersJSON, body string) string {
 	info.WebURL = firstNonEmpty(h("profile-web-page-url"), h("homepage"))
 	info.SupportURL = h("support-url")
 	info.Announce = strings.ReplaceAll(decodeHeaderValue(h("announce")), `\n`, "\n")
+	info.HideURL = IsHideURLEnabled(h(HeaderHideURL))
 
 	head := strings.TrimSpace(strings.TrimPrefix(body, "\ufeff"))
 	if len(head) > 16384 {
@@ -569,6 +571,8 @@ func SubscriptionMetadata(headersJSON, body string) string {
 				info.SupportURL = value
 			case info.Announce == "" && (strings.HasPrefix(key, "announce") || strings.HasPrefix(key, "notice")):
 				info.Announce = strings.ReplaceAll(decodeHeaderValue(value), `\n`, "\n")
+			case !info.HideURL && key == HeaderHideURL:
+				info.HideURL = IsHideURLEnabled(value)
 			}
 		}
 	}

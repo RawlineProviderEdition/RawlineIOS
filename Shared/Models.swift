@@ -70,7 +70,16 @@ struct Subscription: Codable, Identifiable, Hashable {
     var useRoute: Bool?
     /// The link it came from was encrypted: its URL is not shown.
     var hidden: Bool?
+    /// Provider-controlled managed subscription latched via `hide-url: 1`.
+    var providerManaged: Bool?
+    var hideUrlAccepted: Bool?
+    var policyHash: String?
+    var policyUpdatedAt: Int64?
+    var policyState: String?
+    var routingProvider: String?
     var lastError: String?
+
+    var isManaged: Bool { providerManaged == true }
     /// Exit countries by two-letter code: "HK,JP" keeps only those, "!RU" removes one (App/CountryFilter.swift).
     var countries: String?
     /// RawlineMobile's group settings: the servers' order (0 as listed, 1 by ping, 2 by name), what an update
@@ -108,10 +117,11 @@ struct SubscriptionInfo: Codable, Hashable {
     var webURL: String?
     var supportURL: String?
     var announce: String?
+    var hideURL: Bool?
 
     enum CodingKeys: String, CodingKey {
         case upload, download, total, expire, hasQuota = "has_quota", intervalHours = "interval_hours", title
-        case webURL = "web_url", supportURL = "support_url", announce
+        case webURL = "web_url", supportURL = "support_url", announce, hideURL = "hide_url"
     }
 }
 

@@ -206,6 +206,7 @@ targets:
       - Widget
       - path: Shared/AppGroup.swift
       - path: Shared/Models.swift
+      - path: Shared/ProviderPolicy.swift
       - path: Shared/TunnelSwitch.swift
       # Apple's privacy manifest: no tracking, no collected data, the "required reason" APIs in use.
       - path: Resources/PrivacyInfo.xcprivacy

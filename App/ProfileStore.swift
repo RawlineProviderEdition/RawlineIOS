@@ -40,7 +40,15 @@ final class ProfileStore: ObservableObject {
     /// The same for the settings: defaults are never saved over a file that could not be read.
     private var settingsUnread = VPNSettings.unreadable
 
+    private let startupRefreshDeduplicator = StartupRefreshDeduplicator()
+
     init() {
+        if !settingsUnread {
+            let existing = FileManager.default.fileExists(atPath: AppGroup.settingsFile.path)
+            if SecureDefaultsMigration.run(settings: &settings, isExistingInstall: existing) {
+                try? settings.save()
+            }
+        }
         upgradeEngines()
     }
 
@@ -748,7 +756,14 @@ final class ProfileStore: ObservableObject {
     /// What the user asked for when the app opens (RawlineMobile's sub_update_on_open, sub_ping_on_open); connecting
     /// is the app's (RawlineApp).
     func opened() async {
-        if settings.updateOnOpen { await updateAll() } else { await autoUpdateSubscriptions() }
+        if settings.updateOnOpen {
+            let eligible = Set(startupRefreshDeduplicator.filterEligible(db.subscriptions.map(\.id)))
+            for sub in db.subscriptions where eligible.contains(sub.id) {
+                await update(sub)
+            }
+        } else {
+            await autoUpdateSubscriptions()
+        }
         if settings.pingOnOpen { test(db.profiles.filter { $0.group == selected?.group }) }
     }
 
