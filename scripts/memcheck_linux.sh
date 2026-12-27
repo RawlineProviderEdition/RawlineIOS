@@ -3,6 +3,7 @@
 # (build_memcheck_rust.sh), and runs it. iOS ends the extension at 50 MB: 40 paused downloads, then running ones, over
 # every kind of transport. $PART of $PARTS is the share of this runner.
 set -euo pipefail
+trap 'echo "line $LINENO: $BASH_COMMAND" >&2; cat "$RUNNER_TEMP/aivpn.out" 2>/dev/null || true' ERR
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$RUNNER_TEMP/Rawline"
 export CGO_ENABLED=0 SERVERS="$RUNNER_TEMP/servers"
@@ -25,9 +26,9 @@ go -C "$SRC/olcrtc" build -o "$SERVERS/olcrtc" ./cmd/olcrtc
 go -C "$SRC/dnstun" build -o "$SERVERS/vaydns" ./vaydns-server
 sudo apt-get update -qq && sudo apt-get install -y -qq ocserv > /dev/null
 sudo systemctl disable --now ocserv.socket ocserv.service 2>/dev/null || true
-ln -s "$(command -v ocserv || echo /usr/sbin/ocserv)" "$SERVERS/ocserv"
 printf 'pw\npw\n' | ocpasswd -c "$SERVERS/ocserv.passwd" u
 chmod +x "$SERVERS"/*
+ln -s "$(command -v ocserv || echo /usr/sbin/ocserv)" "$SERVERS/ocserv"
 (umask 077; head -c 32 /dev/urandom > "$SERVERS/aivpn.key")
 echo '{"network_config":{"server_vpn_ip":"10.88.0.1","prefix_len":24,"mtu":"auto","keepalive_secs":8,"ipv6_enabled":false,"ipv6_prefix":"fd10:cafe::/48"},"mask_dir":"'"$SERVERS/masks"'"}' > "$SERVERS/aivpn.json"
 sudo "$SERVERS/aivpn-server" --listen 203.0.113.1:443 --server-ip 203.0.113.1 --config "$SERVERS/aivpn.json" --key-file "$SERVERS/aivpn.key" --clients-db "$SERVERS/aivpn-clients.json" --audit-log "$RUNNER_TEMP/aivpn-audit.log" --add-client memcheck > "$RUNNER_TEMP/aivpn.out" 2>&1 || cat "$RUNNER_TEMP/aivpn.out"
