@@ -36,17 +36,17 @@ type autoroutingDirective struct {
 }
 
 var (
-	autoroutingLinkRe   = regexp.MustCompile(`(?i)^(?:incy|happ)://autorouting/(add|onadd|off)(?:(?:/|\?url=)(.*))?$`)
-	remoteRoutingLinkRe = regexp.MustCompile(`(?i)^(?:incy|happ)://routing/(add|onadd)(?:/|\?url=)((?:https://|https%3a%2f%2f).*)$`)
-	autoroutingLineRe   = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://autorouting/\S+`)
-	remoteRoutingLineRe = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://routing/(?:add|onadd)(?:/|\?url=)(?:https://|https%3a%2f%2f)\S+`)
+	autoroutingLinkRe    = regexp.MustCompile(`(?i)^(?:incy|happ)://autorouting/(add|onadd|off)(?:(?:/|\?url=)(.*))?$`)
+	remoteRoutingLinkRe  = regexp.MustCompile(`(?i)^(?:incy|happ)://routing/(add|onadd)(?:/|\?url=)((?:https://|https%3a%2f%2f).*)$`)
+	autoroutingLineRe    = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://autorouting/\S+`)
+	remoteRoutingLineRe  = regexp.MustCompile(`(?im)^\s*(?:incy|happ)://routing/(?:add|onadd)(?:/|\?url=)(?:https://|https%3a%2f%2f)\S+`)
 	autoroutingCommentRe = regexp.MustCompile(`(?im)^\s*#\s*autorouting\s*:\s*(\S+)`)
 	cgnatPrefix          = netip.MustParsePrefix("100.64.0.0/10")
 	benchmarkPrefix      = netip.MustParsePrefix("198.18.0.0/15")
 	fakeIPv4Prefix       = benchmarkPrefix
 	fakeIPv6Prefix       = netip.MustParsePrefix("fc00::/18")
 	nat64Prefix          = netip.MustParsePrefix("64:ff9b::/96")
-	docIPv4Prefixes     = []netip.Prefix{
+	docIPv4Prefixes      = []netip.Prefix{
 		netip.MustParsePrefix("192.0.2.0/24"),
 		netip.MustParsePrefix("198.51.100.0/24"),
 		netip.MustParsePrefix("203.0.113.0/24"),
