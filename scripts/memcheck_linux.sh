@@ -23,7 +23,7 @@ go -C "$SRC/openflux" build -o "$SERVERS/openflux" .
 sed -i 's/UnsafeAllowPrivateTargets: cfg.UnsafeAllowPrivateTargets,/UnsafeAllowPrivateTargets: true,/' "$SRC/olcrtc/internal/app/session/run.go"
 go -C "$SRC/olcrtc" build -o "$SERVERS/olcrtc" ./cmd/olcrtc
 go -C "$SRC/dnstun" build -o "$SERVERS/vaydns" ./vaydns-server
-sudo apt-get install -y -qq ocserv > /dev/null
+sudo apt-get update -qq && sudo apt-get install -y -qq ocserv > /dev/null
 sudo systemctl disable --now ocserv.socket ocserv.service 2>/dev/null || true
 ln -s "$(command -v ocserv || echo /usr/sbin/ocserv)" "$SERVERS/ocserv"
 printf 'pw\npw\n' | ocpasswd -c "$SERVERS/ocserv.passwd" u
