@@ -773,6 +773,14 @@ final class ProfileStore: ObservableObject {
         RliosStopURLTests()
     }
 
+    /// The routing profile in effect has other rules now: a running tunnel reloads, unless it goes by the provider's own.
+    func routeProfileChanged() {
+        guard let selected else { return }
+        let sub = db.subscriptions.first { $0.id.uuidString == selected.group }
+        if let sub, sub.route != nil, sub.useRoute != false { return }
+        routeChanges += 1
+    }
+
     func saveSettings() {
         guard !settingsUnread else { return }
         do { try settings.save() } catch { message = error.localizedDescription }
