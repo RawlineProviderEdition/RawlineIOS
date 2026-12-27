@@ -28,6 +28,33 @@ package rlios
 func NewCarrier(kind string) (Carrier, error) { return newCarrier(kind) }
 ''', encoding="utf-8", newline="\n")
 
+path = core / "carriers" / "dnstun" / "cmd" / "rawline-dnstun" / "slipstream_run_other.go"
+package = path.read_text(encoding="utf-8").split("\npackage ", 1)[1].split("\n", 1)[0]
+path.write_text("//go:build !ios || !cgo\n\npackage " + package + '''
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+// A child process here: the extension has the same code as a library.
+func runSlipstream(args []string) (<-chan struct{}, func(), error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, nil, err
+	}
+	c := exec.Command(filepath.Join(filepath.Dir(exe), "slipstream-client"), args[1:]...)
+	c.Stdout, c.Stderr = os.Stderr, os.Stderr
+	if err := c.Start(); err != nil {
+		return nil, nil, err
+	}
+	done := make(chan struct{})
+	go func() { _ = c.Wait(); close(done) }()
+	return done, func() { _ = c.Process.Kill() }, nil
+}
+''', encoding="utf-8", newline="\n")
+
 path = core / "carriers" / "qwdtt" / "turn_account.go"
 text = path.read_text(encoding="utf-8")
 before = "func (l *accountLeaser) fetch(ctx context.Context, call *accountCall) (turnLease, error) {\n"

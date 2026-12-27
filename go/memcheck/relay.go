@@ -104,6 +104,8 @@ func relaySamples(dir string, port int) []sample {
 					"-upstream", fmt.Sprintf("127.0.0.1:%d", port-2000))...)
 			}}
 	}
+	slipstream := must(json.Marshal(map[string]any{"tag": "s", "transport": map[string]any{"type": "slipstream", "domain": "s.test"},
+		"backend": map[string]any{"type": "socks"}, "resolvers": []string{fmt.Sprintf("127.0.0.1:%d", port)}}))
 	secret := strings.Repeat("memcheck", 4)
 	flux := must(json.Marshal(map[string]any{"negotiate": true, "secret": secret, "transports": []any{map[string]any{"type": "direct", "dial": peer}}}))
 	var packed bytes.Buffer
@@ -132,6 +134,11 @@ func relaySamples(dir string, port int) []sample {
 				"--per-ip-pps-limit", "1000000", "--per-ip-authenticated-pps-limit", "10000000")
 		}},
 		dns("dnstt", "dnstt", "-dnstt-compat"), dns("vaydns", "vaydns"),
+		{name: "slipstream", relay: true, link: "dnst://" + base64.StdEncoding.EncodeToString(slipstream),
+			box: map[string]any{"type": "socks", "tag": "in", "listen": "127.0.0.1", "listen_port": port - 2000}, serve: func() {
+				program("slipstream-server", "--dns-listen-port", fmt.Sprint(port), "--target-address", fmt.Sprintf("127.0.0.1:%d", port-2000), "--domain", "s.test",
+					"--cert", filepath.Join(dir, "cert.pem"), "--key", filepath.Join(dir, "key.pem"))
+			}},
 		{name: "openconnect", relay: true, turns: "ocserv", text: fmt.Sprintf(`{"endpoints":[{"type":"openconnect","tag":"o","server":"https://%s","flavor":"anyconnect",
 			"username":"u","password":"pw","tls":{"insecure":true}}]}`, peer), serve: func() {
 			conf := file("ocserv.conf", fmt.Sprintf("auth = \"plain[passwd=%s]\"\nlisten-host = %s\ntcp-port = %d\nudp-port = %d\nrun-as-user = nobody\nrun-as-group = nogroup\n"+
@@ -298,14 +305,15 @@ func anonymous(pid string) uint64 {
 	return 0
 }
 
-// native is what the Rust transports hold. In the extension they are libraries; here CSQTT is a child process.
+// native is what the Rust transports hold. In the extension they are libraries; here CSQTT and Slipstream are child processes.
 func native() uint64 {
 	var sum uint64
 	tasks, _ := filepath.Glob("/proc/self/task/*/children")
 	for _, task := range tasks {
 		list, _ := os.ReadFile(task)
 		for _, pid := range strings.Fields(string(list)) {
-			if exe, _ := os.Readlink("/proc/" + pid + "/exe"); strings.HasPrefix(filepath.Base(exe), "csqtt") {
+			exe, _ := os.Readlink("/proc/" + pid + "/exe")
+			if name := filepath.Base(exe); strings.HasPrefix(name, "csqtt") || strings.HasPrefix(name, "slipstream") {
 				sum += anonymous(pid)
 			}
 		}

@@ -3,8 +3,9 @@
 # changes, and its server. Both from the pins of build_rust_ios.sh and build_aivpn_ios.sh.
 #   csqtt, csqtt-compat, csqttr, csqtt26:  <the client as the qWDTT bridge starts it>, <lib>-server
 #   aivpn:                                 libaivpn_core.so, aivpn-server, masks/
+#   slipstream:                            slipstream-client (the library with a main of its own), slipstream-server
 set -euo pipefail
-LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or aivpn}
+LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26, slipstream or aivpn}
 OUT=${2:?output folder}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -28,8 +29,24 @@ if [ "$LIB" = aivpn ]; then
   exit
 fi
 eval "$(grep '^TOOLCHAIN=' "$ROOT/scripts/build_rust_ios.sh")"
-eval "$(sed -n "/^  $LIB) NAME=/,/;;/p" "$ROOT/scripts/build_rust_ios.sh" | sed "s/^  $LIB) //; s/;;//")"
+eval "$(sed -n "/^  $LIB) NAME=/,/;;/p" "$ROOT/scripts/build_rust_ios.sh" | sed "s/^  $LIB) //; s/;;.*//")"
 fetch "$WORK/src" "$URL" "$PIN"
+if [ "$LIB" = slipstream ]; then
+  git -C "$WORK/src" submodule update -q --init --recursive --depth 1
+  rustup toolchain install "$TOOLCHAIN" --profile minimal
+  # The server is of the original: the changes for the phone's memory are in what both share.
+  cp -r "$WORK/src" "$WORK/server"
+  (cd "$WORK/server" && PICOQUIC_BUILD_DIR="$WORK/picoquic-server" cargo +"$TOOLCHAIN" build --release --locked -p slipstream-server \
+    --features openssl-vendored,picoquic-minimal-build)
+  cp "$WORK/server/target/release/slipstream-server" "$OUT/"
+  python3 "$ROOT/go/patches/rust_ios.py" slipstream "$WORK/src"
+  (cd "$WORK/src" && PICOQUIC_BUILD_DIR="$WORK/picoquic-client" CARGO_PROFILE_RELEASE_PANIC=unwind CARGO_PROFILE_RELEASE_STRIP=none \
+    cargo +"$TOOLCHAIN" build --release --locked -p slipstream-client --lib --features openssl-vendored,picoquic-minimal-build)
+  cp "$WORK/src/target/release/librlslipstream.so" "$OUT/"
+  echo 'int rlios_slipstream_main(int, char **); int main(int n, char **v) { return rlios_slipstream_main(n, v); }' > "$WORK/main.c"
+  gcc -o "$OUT/slipstream-client" "$WORK/main.c" -L"$OUT" -lrlslipstream -Wl,-rpath,'$ORIGIN'
+  exit
+fi
 RAWLINE_PIN=$(sed -n 's/^QWDTT_REF=//p' "$ROOT/core.properties" | tr -d '\r[:space:]')
 git init -q "$WORK/rawline"
 git -C "$WORK/rawline" fetch -q --depth=1 --filter=blob:none https://github.com/ttrroyy/Rawline.git "$RAWLINE_PIN"

@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        lib: [csqtt, csqtt-compat, csqttr, csqtt26, aivpn]
+        lib: [csqtt, csqtt-compat, csqttr, csqtt26, slipstream, aivpn]
     steps:
       - uses: actions/checkout@v7
       - id: cache
