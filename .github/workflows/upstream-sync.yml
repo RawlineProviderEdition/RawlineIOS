@@ -97,7 +97,10 @@ jobs:
               if not eligible:
                   eligible = [r for r in releases if not r.get("draft") and (include_pre or not r.get("prerelease"))]
               if not eligible:
-                  sys.exit(f"No eligible upstream releases found in {repo}")
+                  print(f"::notice::No eligible upstream releases found in {repo} yet; skipping sync.")
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                      fh.write("already_synced=true\n")
+                  sys.exit(0)
               latest = eligible[0]
               tag = latest["tag_name"]
               subprocess.run(["git", "fetch", "upstream", "tag", tag, "--no-tags"], check=False)

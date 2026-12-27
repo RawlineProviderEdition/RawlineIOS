@@ -60,11 +60,6 @@ func FetchProviderGeo(routeJSON string) error {
 	for link, lists := range need {
 		if err := fetchGeoLists(link, lists); err != nil {
 			failed = append(failed, err)
-			continue
-		}
-		if err := os.Rename(staged, target); err != nil {
-			_ = os.Remove(staged)
-			failed = append(failed, err)
 		}
 	}
 	return errors.Join(failed...)
@@ -114,6 +109,11 @@ func fetchGeoLists(link string, lists map[string]string) error {
 			} else {
 				_ = os.Chtimes(target, time.Now(), time.Now())
 			}
+			failed = append(failed, err)
+			continue
+		}
+		if err := os.Rename(staged, target); err != nil {
+			_ = os.Remove(staged)
 			failed = append(failed, err)
 		}
 	}
