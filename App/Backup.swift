@@ -21,7 +21,9 @@ struct IOSBackup: Codable {
 extension ProfileStore {
     /// Writes a backup file to the temporary folder for the share sheet.
     func exportBackup() -> URL? {
-        let backup = IOSBackup(database: db, settings: settings, routeProfiles: RouteProfileStore.shared.profiles,
+        let safeDB = ManagedBackupPolicy.filterForExport(database: db)
+        let safeSettings = ManagedBackupPolicy.filterSettingsForExport(settings)
+        let backup = IOSBackup(database: safeDB, settings: safeSettings, routeProfiles: RouteProfileStore.shared.profiles,
                                currentRoute: RouteProfileStore.shared.currentID)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-ios-\(Self.backupStamp()).json")
         do {
@@ -68,22 +70,24 @@ extension ProfileStore {
         failed = false
         for ddl in RwlSchema.ddl { exec(ddl) }
         exec("BEGIN")
+        // Managed subscriptions and their servers are excluded from backups.
+        let safeDB = ManagedBackupPolicy.filterForExport(database: db)
         // Group 1 holds the profiles added by hand; each subscription is a group with its URL.
         var groups: [(id: Int64, name: String, url: String?, members: [Int64])] = [(1, "Default", nil, [])]
         var groupBySub: [String: Int] = [:]
-        for sub in db.subscriptions {
+        for sub in safeDB.subscriptions {
             groupBySub[sub.id.uuidString] = groups.count
             groups.append((Int64(groups.count + 1), sub.name, sub.url, []))
         }
         var nextProfile: Int64 = 0
         var remember: Int64 = -1919
-        for profile in db.profiles where !profile.isGroup {
+        for profile in safeDB.profiles where !profile.isGroup {
             let outbound = RliosBackupOutbound(profile.json)
             if outbound.isEmpty { continue }
             nextProfile += 1
             let slot = profile.group.flatMap { groupBySub[$0] } ?? 0
             groups[slot].members.append(nextProfile)
-            if profile.id == db.selected { remember = nextProfile }
+            if profile.id == safeDB.selected { remember = nextProfile }
             exec("INSERT INTO profiles (id, type, name, gid, outbound_json) VALUES (?, ?, ?, ?, ?)",
                  [nextProfile, profile.type, profile.name, groups[slot].id, outbound])
         }
@@ -164,12 +168,15 @@ extension ProfileStore {
             message = String(localized: "Резервная копия повреждена")
             return true
         }
-        replaceAll(database: backup.database, settings: backup.settings)
+        let ledgerState = ManagedLedger.load()
+        let mergedDB = ManagedBackupPolicy.mergeRestore(live: db, incoming: backup.database, ledger: ledgerState.ledger)
+        let mergedSettings = ManagedRuntimePolicy.enforceProviderSettings(backup.settings)
+        replaceAll(database: mergedDB, settings: mergedSettings)
         if let routes = backup.routeProfiles {
             RouteProfileStore.shared.profiles = routes
             RouteProfileStore.shared.currentID = routes.contains { $0.id == backup.currentRoute } ? backup.currentRoute : nil
         }
-        message = String(localized: "Восстановлено серверов: \(backup.database.profiles.count)")
+        message = String(localized: "Восстановлено серверов: \(mergedDB.profiles.count)")
         return true
     }
 
@@ -204,20 +211,69 @@ extension ProfileStore {
             message = String(localized: "Резервная копия повреждена")
             return
         }
+        // Discover optional managed-policy columns so Android/Desktop managed groups fail closed.
+        var groupColumns = Set<String>()
+        rows("PRAGMA table_info(groups)") { stmt in
+            groupColumns.insert(text(stmt, 1).lowercased())
+        }
+        let hasProviderManaged = groupColumns.contains("provider_managed")
+        let hasSubOptions = groupColumns.contains("sub_options_json")
+        let hasSubMetadata = groupColumns.contains("sub_metadata_json")
+
+        let ledgerState = ManagedLedger.load()
+        var protectedURLs = Set(
+            db.subscriptions.filter(\.isManaged)
+                .map { ManagedLedger.normalizedURL($0.url) }
+                .filter { !$0.isEmpty }
+        )
+        for entry in ledgerState.ledger.entries {
+            let norm = ManagedLedger.normalizedURL(entry.url)
+            if !norm.isEmpty { protectedURLs.insert(norm) }
+        }
+
         // Groups with a URL are subscriptions; their profiles stay with them until the next update.
         var subscriptions: [Int64: Subscription] = [:]
-        rows("SELECT id, name, url FROM groups") { stmt in
+        var blockedGroupIDs = Set<Int64>()
+        let groupSQL = "SELECT id, name, url"
+            + (hasProviderManaged ? ", provider_managed" : ", 0")
+            + (hasSubOptions ? ", sub_options_json" : ", ''")
+            + (hasSubMetadata ? ", sub_metadata_json" : ", ''")
+            + " FROM groups"
+        rows(groupSQL) { stmt in
+            let gid = sqlite3_column_int64(stmt, 0)
             let url = text(stmt, 2).trimmingCharacters(in: .whitespaces)
+            let managedCol = hasProviderManaged ? sqlite3_column_int64(stmt, 3) : 0
+            let subOptions = hasSubOptions ? text(stmt, 4) : ""
+            let subMetadata = hasSubMetadata ? text(stmt, 5) : ""
+            let normURL = ManagedLedger.normalizedURL(url)
+            if ManagedBackupPolicy.isRwlGroupManaged(
+                providerManagedFlag: managedCol,
+                subOptionsJSON: subOptions,
+                subMetadataJSON: subMetadata
+            ) || (!normURL.isEmpty && protectedURLs.contains(normURL)) {
+                blockedGroupIDs.insert(gid)
+                return
+            }
             guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
             let name = text(stmt, 1)
-            // A subscription already here keeps its own id, so the backup's servers join it rather than a
-            // copy that is then left out (which orphaned them).
-            subscriptions[sqlite3_column_int64(stmt, 0)] = db.subscriptions.first { $0.url == url }
-                ?? Subscription(name: name.isEmpty ? (u.host ?? url) : name, url: url)
+            if let existingSub = db.subscriptions.first(where: { $0.url == url }) {
+                if existingSub.isManaged {
+                    blockedGroupIDs.insert(gid)
+                    return
+                }
+                subscriptions[gid] = existingSub
+            } else {
+                subscriptions[gid] = Subscription(name: name.isEmpty ? (u.host ?? url) : name, url: url)
+            }
         }
         var added: [StoredProfile] = []
         var skipped = 0
         rows("SELECT name, outbound_json, gid FROM profiles ORDER BY gid, id") { stmt in
+            let gid = sqlite3_column_int64(stmt, 2)
+            if blockedGroupIDs.contains(gid) {
+                skipped += 1
+                return
+            }
             let name = text(stmt, 0)
             guard var outbound = (try? JSONSerialization.jsonObject(with: Data(text(stmt, 1).utf8))) as? [String: Any] else {
                 skipped += 1
