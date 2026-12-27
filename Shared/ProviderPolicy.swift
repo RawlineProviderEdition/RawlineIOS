@@ -254,3 +254,122 @@ final class StartupRefreshDeduplicator {
         lock.unlock()
     }
 }
+
+
+/// Durable persistence of provider-managed subscription state independent of `profiles.json`.
+/// Tampering with or stripping managed flags in `profiles.json` cannot downgrade a subscription
+/// recorded here; a corrupted ledger fails closed so managed protections remain active.
+struct ManagedLedger: Codable, Equatable {
+    struct Entry: Codable, Equatable, Hashable {
+        var id: UUID
+        var url: String
+    }
+
+    var entries: [Entry] = []
+
+    /// Normalized URL comparison key for matching managed subscriptions across restores or edits.
+    static func normalizedURL(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func load(from file: URL = AppGroup.managedLedgerFile) -> (ledger: ManagedLedger, corrupted: Bool) {
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            return (ManagedLedger(), false)
+        }
+        guard let data = try? Data(contentsOf: file) else {
+            return (ManagedLedger(), true)
+        }
+        guard let decoded = try? JSONDecoder().decode(ManagedLedger.self, from: data) else {
+            return (ManagedLedger(), true)
+        }
+        return (decoded, false)
+    }
+
+    func save(to file: URL = AppGroup.managedLedgerFile) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func contains(id: UUID, url: String) -> Bool {
+        let normalized = Self.normalizedURL(url)
+        return entries.contains {
+            $0.id == id || (!normalized.isEmpty && Self.normalizedURL($0.url) == normalized)
+        }
+    }
+
+    mutating func record(_ subscriptions: [Subscription]) {
+        for sub in subscriptions where sub.providerManaged == true {
+            let normalized = Self.normalizedURL(sub.url)
+            if let idx = entries.firstIndex(where: { $0.id == sub.id }) {
+                if !normalized.isEmpty { entries[idx].url = normalized }
+            } else {
+                entries.append(Entry(id: sub.id, url: normalized))
+            }
+        }
+    }
+
+    mutating func remove(_ subscription: Subscription) {
+        let normalized = Self.normalizedURL(subscription.url)
+        entries.removeAll {
+            $0.id == subscription.id || (!normalized.isEmpty && Self.normalizedURL($0.url) == normalized)
+        }
+    }
+
+    /// Reconciles loaded subscriptions against the independent ledger.
+    /// If the ledger file is corrupted, every subscription fails closed (`parseCorrupted = true`).
+    static func reconcile(
+        database: inout ProfileDatabase,
+        file: URL = AppGroup.managedLedgerFile
+    ) {
+        let (ledger, corrupted) = load(from: file)
+        var changed = false
+        for i in database.subscriptions.indices {
+            if corrupted {
+                database.subscriptions[i].parseCorrupted = true
+                ManagedSubscriptionPolicy.enforceManagedInvariants(on: &database.subscriptions[i])
+                continue
+            }
+            if database.subscriptions[i].providerManaged == true ||
+                ledger.contains(id: database.subscriptions[i].id, url: database.subscriptions[i].url) {
+                if database.subscriptions[i].providerManaged != true {
+                    database.subscriptions[i].providerManaged = true
+                    changed = true
+                }
+                ManagedSubscriptionPolicy.enforceManagedInvariants(on: &database.subscriptions[i])
+            }
+        }
+        if !corrupted {
+            var next = ledger
+            next.record(database.subscriptions)
+            if next != ledger || changed {
+                next.save(to: file)
+            }
+        }
+    }
+
+    static func sync(
+        subscriptions: [Subscription],
+        file: URL = AppGroup.managedLedgerFile
+    ) {
+        let (existing, corrupted) = load(from: file)
+        guard !corrupted else { return }
+        var next = existing
+        next.record(subscriptions)
+        if next != existing {
+            next.save(to: file)
+        }
+    }
+
+    static func forget(
+        _ subscription: Subscription,
+        file: URL = AppGroup.managedLedgerFile
+    ) {
+        let (existing, corrupted) = load(from: file)
+        guard !corrupted else { return }
+        var next = existing
+        next.remove(subscription)
+        if next != existing {
+            next.save(to: file)
+        }
+    }
+}

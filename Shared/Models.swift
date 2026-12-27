@@ -79,7 +79,10 @@ struct Subscription: Codable, Identifiable, Hashable {
     var routingProvider: String?
     var lastError: String?
 
-    var isManaged: Bool { providerManaged == true }
+    /// Runtime fail-closed marker when policy storage could not be verified.
+    var parseCorrupted: Bool?
+
+    var isManaged: Bool { providerManaged == true || parseCorrupted == true }
     /// Exit countries by two-letter code: "HK,JP" keeps only those, "!RU" removes one (App/CountryFilter.swift).
     var countries: String?
     /// RawlineMobile's group settings: the servers' order (0 as listed, 1 by ping, 2 by name), what an update
@@ -146,7 +149,9 @@ struct ProfileDatabase: Codable {
         }
         unreadable = false
         do {
-            return try JSONDecoder().decode(ProfileDatabase.self, from: data)
+            var db = try JSONDecoder().decode(ProfileDatabase.self, from: data)
+            ManagedLedger.reconcile(database: &db)
+            return db
         } catch {
             // A damaged file is kept aside before the empty list replaces it.
             let aside = file.deletingLastPathComponent()
@@ -157,6 +162,7 @@ struct ProfileDatabase: Codable {
     }
 
     func save() throws {
+        ManagedLedger.sync(subscriptions: subscriptions)
         let data = try JSONEncoder().encode(self)
         try data.write(to: AppGroup.profilesFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

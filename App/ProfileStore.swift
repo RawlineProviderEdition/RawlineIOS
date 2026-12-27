@@ -521,6 +521,7 @@ final class ProfileStore: ObservableObject {
         stopIfRunning(Set(db.profiles.filter { $0.group == sub.id.uuidString }.map(\.id)))
         db.subscriptions.removeAll { $0.id == sub.id }
         db.profiles.removeAll { $0.group == sub.id.uuidString }
+        ManagedLedger.forget(sub)
         persist()
     }
 

@@ -25,6 +25,8 @@ enum AppGroup {
     static var tempPath: URL { directory("tmp") }
 
     static var profilesFile: URL { container.appendingPathComponent("profiles.json") }
+    /// Independent durable ledger of provider-managed subscription IDs and URLs.
+    static var managedLedgerFile: URL { container.appendingPathComponent("managed_subscriptions.json") }
     static var settingsFile: URL { container.appendingPathComponent("settings.json") }
     /// The sing-box config the app built for the selected profile; the extension runs it.
     static var activeConfigFile: URL { container.appendingPathComponent("active-config.json") }
