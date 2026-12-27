@@ -289,10 +289,11 @@ final class ProfileStore: ObservableObject {
         updating.insert(sub.id)
         defer { updating.remove(sub.id) }
         do {
-            let (body, headers, finalURL) = try await Self.fetch(url, hwid: settings.subscriptionHWID,
+            let effectiveUA = RequestIdentity.defaultUserAgent()
+            let (body, headers, finalURL) = try await Self.fetch(url, hwid: RequestIdentity.sendHWID,
                                                                   timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
-                                                                  userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent,
-                                                                  insecure: sub.allowInsecureRequests == true)
+                                                                  userAgent: effectiveUA,
+                                                                  insecure: RequestIdentity.allowInsecureRequests)
             var error: NSError?
             let headerJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: headers)) ?? Data("{}".utf8), as: UTF8.self)
             let tag = headers.first { $0.key.caseInsensitiveCompare("Encrypt-Tag") == .orderedSame }?.value ?? ""
@@ -304,7 +305,6 @@ final class ProfileStore: ObservableObject {
             let wasManaged = sub.isManaged
             let willBeManaged = wasManaged || hideURL
             let timeout = sub.timeoutSeconds ?? settings.subscriptionTimeout
-            let effectiveUA = sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent
             let routeEnvelopeJSON = await Task.detached {
                 RliosResolveSubscriptionRoute(headerJSON, text, effectiveUA, Int32(timeout), willBeManaged)
             }.value
@@ -495,10 +495,9 @@ final class ProfileStore: ObservableObject {
     /// The body (at most 64 MB), the response headers and the final URL after redirects.
     nonisolated static func fetch(_ url: URL, hwid: Bool, timeout: Int? = nil, userAgent: String? = nil, insecure: Bool = false) async throws -> (String, [String: String], String) {
         var request = URLRequest(url: url, timeoutInterval: TimeInterval(min(300, max(5, timeout ?? 30))))
-        // Panels serving Happ's full Xray JSON otherwise leave out protocols such as Hysteria2.
-        let agent = (userAgent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        request.setValue(agent.isEmpty || agent.contains("\n") ? "Happ/3.0 Rawline-iOS" : agent, forHTTPHeaderField: "User-Agent")
-        if hwid {
+        // Provider Edition locks the subscription User-Agent, HWID headers, and strict TLS verification.
+        request.setValue(RequestIdentity.defaultUserAgent(), forHTTPHeaderField: "User-Agent")
+        if RequestIdentity.sendHWID || hwid {
             let (id, version) = await MainActor.run {
                 (UIDevice.current.identifierForVendor?.uuidString ?? "", UIDevice.current.systemVersion)
             }
@@ -509,7 +508,7 @@ final class ProfileStore: ObservableObject {
                 request.setValue(value, forHTTPHeaderField: name)
             }
         }
-        if insecure, url.scheme?.lowercased() == "https" { return try await fetchUnverified(request, url) }
+        _ = (userAgent, insecure)
         let (data, response) = try await LimitedLoad.data(for: request, limit: 64 << 20)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {

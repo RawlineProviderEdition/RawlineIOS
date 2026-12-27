@@ -13,6 +13,7 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    RAWLINE_BUILD_COMMIT_HASH: ""
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_BITCODE: NO
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -100,6 +101,7 @@ targets:
         CFBundleDisplayName: Rawline
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RAWLINE_BUILD_COMMIT_HASH: $(RAWLINE_BUILD_COMMIT_HASH)
         UIAppFonts: [Geologica-Regular.ttf, Geologica-Medium.ttf, Geologica-Bold.ttf]
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true

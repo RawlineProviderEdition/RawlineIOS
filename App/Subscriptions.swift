@@ -94,11 +94,9 @@ struct SubscriptionView: View {
             }
             Section {
                 TextField("Тайм-аут запроса подписки (сек)", text: $timeout).keyboardType(.numberPad)
-                TextField("UserAgent", text: Binding(get: { sub.userAgent ?? "" }, set: { sub.userAgent = $0.isEmpty ? nil : $0 }))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Период автообновления (мин)", text: $minutes).keyboardType(.numberPad)
             } header: { Text("Запрос") } footer: {
-                Text("Пусто — по умолчанию: 30 с, UserAgent Happ, период от провайдера (иначе 12 ч). Период — не меньше 15 минут.")
+                Text("Пусто — по умолчанию: 30 с, период от провайдера (иначе 12 ч). Период — не меньше 15 минут.")
             }
             Section {
                 Toggle("Обновлять автоматически", isOn: Binding(get: { sub.autoUpdate != false }, set: { sub.autoUpdate = $0 }))
@@ -166,7 +164,8 @@ struct SubscriptionView: View {
             if sub[keyPath: field] != before[keyPath: field] { next[keyPath: field] = sub[keyPath: field] }
         }
         keep(\.name); keep(\.url); keep(\.sortRule); keep(\.include); keep(\.exclude); keep(\.ignoreFilters); keep(\.countries)
-        keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds); keep(\.userAgent)
+        keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds)
+        next.userAgent = nil
         keep(\.updateMinutes); keep(\.autoUpdate)
         if !before.isManaged { keep(\.useRoute) }
         next.allowInsecureRequests = nil

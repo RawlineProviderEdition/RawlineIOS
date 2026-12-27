@@ -216,12 +216,8 @@ struct SubscriptionSettingsView: View {
                 Toggle("Обновлять подписки при открытии", isOn: $store.settings.updateOnOpen)
                 ChoiceRow("Ждать ответа сервера", selection: $store.settings.subscriptionTimeout,
                           options: [10, 20, 30, 60, 120].map { (Text("\($0) с"), $0) }, fallback: Text("\(store.settings.subscriptionTimeout) с"))
-                LabeledContent("User-Agent") {
-                    TextField("Happ/3.0 Rawline-iOS", text: $store.settings.userAgent).multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
             } footer: {
-                Text("Период обновления, свой User-Agent и тайм-аут можно задать и в настройках каждой подписки: они важнее общих.")
+                Text("Период обновления и тайм-аут можно задать и в настройках каждой подписки: они важнее общих.")
             }.mobileRow()
             Section {
                 Toggle("Разбивать балансировщики Xray на серверы", isOn: $store.settings.splitBalancers)
@@ -229,9 +225,10 @@ struct SubscriptionSettingsView: View {
                 Text("Конфиг «авто» с балансировщиком Xray добавится отдельными серверами. Иначе это один сервер, который сам выбирает самый быстрый. Действует со следующего обновления подписки.")
             }.mobileRow()
             Section {
-                Toggle("Отправлять HWID устройства", isOn: $store.settings.subscriptionHWID)
+                Toggle("Отправлять HWID устройства", isOn: .constant(true))
+                    .disabled(true)
             } footer: {
-                Text("Некоторые провайдеры ограничивают число устройств и требуют заголовки x-hwid, x-device-os, x-ver-os, x-device-model. HWID — идентификатор приложения на этом iPhone.")
+                Text("Заголовки x-hwid, x-device-os, x-ver-os, x-device-model включены по умолчанию политикой безопасности.")
             }.mobileRow()
             Section {
                 NavigationLink("Подписки и группы") { MobileSubscriptionsView() }

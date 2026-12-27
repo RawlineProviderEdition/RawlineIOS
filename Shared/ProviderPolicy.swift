@@ -373,3 +373,23 @@ struct ManagedLedger: Codable, Equatable {
         }
     }
 }
+
+/// Locked Provider Edition subscription request identity (User-Agent, HWID, strict TLS).
+enum RequestIdentity {
+    static let defaultUserAgentBase = "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92"
+    static let sendHWID = true
+    static let allowInsecureRequests = false
+
+    static func formatDefaultUserAgent(commitHash: String?) -> String {
+        let suffix = (commitHash ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if suffix.isEmpty || suffix.hasPrefix("$(") {
+            return defaultUserAgentBase
+        }
+        return "\(defaultUserAgentBase)-\(suffix)"
+    }
+
+    static func defaultUserAgent() -> String {
+        let hash = Bundle.main.object(forInfoDictionaryKey: "RAWLINE_BUILD_COMMIT_HASH") as? String
+        return formatDefaultUserAgent(commitHash: hash)
+    }
+}
