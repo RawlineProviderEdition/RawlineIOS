@@ -2231,22 +2231,22 @@
         }
       }
     },
-    "Cloudflare не зарегистрировал WARP ни через сервер «%@», ни без него. Проверьте, что этот сервер работает, или выберите другой.": {
+    "Через сервер «%@» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloudflare did not register WARP either through the server “%@” or without it. Check that this server works or choose another one."
+            "value": "WARP could not be registered through the server “%@”: the server does not work or blocks Cloudflare. Choose another server."
           }
         }
       }
     },
-    "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.": {
+    "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, выберите рабочий сервер в поле «Подключать» или включите «Фрагментация TLS» в дополнительных настройках.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloudflare did not register WARP: its server did not answer or refused. Connect to a working server and try again. If Cloudflare is blocked on your network, turn on “TLS fragmentation” in the advanced settings."
+            "value": "Cloudflare did not register WARP directly: its server did not answer or refused. If Cloudflare is blocked on your network, choose a working server under “Connect” or turn on “TLS fragmentation” in the advanced settings."
           }
         }
       }

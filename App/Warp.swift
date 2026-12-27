@@ -145,6 +145,11 @@ final class WarpMaker: ObservableObject {
         let mine = run
         (running, problem, draft, status) = (true, nil, nil, nil)
         defer { if run == mine { (running, status) = (false, nil) } }
+        // Neither the registration nor the check can use it, and the request does not go another way.
+        if let server, ProfileStore.heldByTunnel(server) {
+            problem = Self.busyText(server)
+            return nil
+        }
         var first: String?
         var busy = false
         for kind in kind == "auto" ? ["wireguard", "amnezia", "masque"] : [kind] {
@@ -152,16 +157,19 @@ final class WarpMaker: ObservableObject {
             let tunnel = kind == "masque" ? "masque" : "wireguard"
             if identities[tunnel] == nil {
                 status = String(localized: "Регистрирую WARP в Cloudflare…")
-                var answer: String?
-                // By way of the server first: Cloudflare may be closed here and open there.
-                if let server, !ProfileStore.heldByTunnel(server), let first = await VPNController.testJSON([server]).first {
-                    guard run == mine else { return nil }
-                    let options = settings.json
-                    answer = await Self.register { RliosRegisterWarpIdentityThrough(tunnel, registration, first, options, $0) }
+                // Only the way the user chose, the server or directly: a failure is said, never tried the other way.
+                var way = ""
+                if let server {
+                    guard let json = await VPNController.testJSON([server]).first, run == mine else { return nil }
+                    way = json
                 }
-                if answer == nil, run == mine {
-                    answer = await Self.register { RliosRegisterWarpIdentity(tunnel, registration, $0) }
-                }
+                let options = settings.json, chosen = way
+                let answer = await Task.detached { () -> String? in
+                    var error: NSError?
+                    let identity = RliosRegisterWarpIdentity(tunnel, registration, chosen, options, &error)
+                    if let error { NSLog("warp registration: %@", error.localizedDescription) }
+                    return error == nil && !identity.isEmpty ? identity : nil
+                }.value
                 // Kept for the next attempt even when the window has been left meanwhile.
                 if let answer { identities[tunnel] = answer }
                 guard run == mine else { return nil }
@@ -185,11 +193,11 @@ final class WarpMaker: ObservableObject {
         }
         if first == nil {
             problem = identities.isEmpty
-                ? server.map { String(localized: "Cloudflare не зарегистрировал WARP ни через сервер «\($0.name)», ни без него. Проверьте, что этот сервер работает, или выберите другой.") }
-                ?? String(localized: "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.")
+                ? server.map { String(localized: "Через сервер «\($0.name)» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер.") }
+                ?? String(localized: "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, выберите рабочий сервер в поле «Подключать» или включите «Фрагментация TLS» в дополнительных настройках.")
                 : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
         } else if let server {
-            problem = busy ? String(localized: "Сервер «\(server.name)» сейчас занят туннелем, проверить WARP через него нельзя. Отключите VPN или выберите другой сервер.")
+            problem = busy ? Self.busyText(server)
                 : String(localized: "Через сервер «\(server.name)» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.")
         } else {
             draft = first
@@ -198,13 +206,8 @@ final class WarpMaker: ObservableObject {
         return nil
     }
 
-    private static func register(_ call: @escaping (NSErrorPointer) -> String) async -> String? {
-        await Task.detached { () -> String? in
-            var error: NSError?
-            let identity = call(&error)
-            if let error { NSLog("warp registration: %@", error.localizedDescription) }
-            return error == nil && !identity.isEmpty ? identity : nil
-        }.value
+    private static func busyText(_ server: StoredProfile) -> String {
+        String(localized: "Сервер «\(server.name)» сейчас занят туннелем, проверить WARP через него нельзя. Отключите VPN или выберите другой сервер.")
     }
 
     func failed(_ error: Error) { problem = error.localizedDescription }

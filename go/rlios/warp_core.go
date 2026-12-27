@@ -3,46 +3,58 @@
 package rlios
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"slices"
+	"time"
 
 	"RawlineCore/mobile"
 )
 
 // RegisterWarpIdentity registers a new Cloudflare WARP device ("wireguard" or "masque") through RawlineCore and returns
 // it as JSON for WarpProfileJSON: one registration serves every attempt to connect with it. optionsJSON is a
-// WarpRegistration. Blocks for 10 s and 10 s more for each host: call it off the main thread.
-func RegisterWarpIdentity(tunnel, optionsJSON string) (string, error) {
-	request, err := warpRequest(tunnel, optionsJSON)
-	if err != nil {
-		return "", err
-	}
-	identity, err := mobile.WarpRegister(request)
-	return warpIdentityJSON(identity, err)
-}
-
-// RegisterWarpIdentityThrough is RegisterWarpIdentity by way of a server (a Profile) that is not connected: Cloudflare may
-// be closed where the server is not. The server runs here as in its ping; StopWarpTest ends the wait for its turn and
-// its start.
-func RegisterWarpIdentityThrough(tunnel, optionsJSON, serverJSON, settingsJSON string) (string, error) {
-	request, err := warpRequest(tunnel, optionsJSON)
-	if err != nil {
-		return "", err
-	}
-	var server Profile
-	if err := json.Unmarshal([]byte(serverJSON), &server); err != nil {
-		return "", errors.New("server: " + err.Error())
+// WarpRegistration. The request goes only the chosen way: through serverJSON (a Profile), which runs here as in its ping,
+// or with "" directly, past a running VPN. Blocks for 10 s and 10 s more for each host: call it off the main thread.
+// StopWarpTest ends the wait for a native transport's turn and its start.
+func RegisterWarpIdentity(tunnel, optionsJSON, serverJSON, settingsJSON string) (string, error) {
+	var options WarpRegistration
+	if optionsJSON != "" {
+		if err := json.Unmarshal([]byte(optionsJSON), &options); err != nil {
+			return "", err
+		}
 	}
 	settings := DefaultSettings()
 	if settingsJSON != "" {
 		_ = json.Unmarshal([]byte(settingsJSON), &settings)
 	}
-	run, skipped, err := buildProbeConfig([]Profile{server}, settings, true)
-	if reason := skipped[0]; reason != "" {
-		return "", errors.New(reason)
+	request := &mobile.WarpRegisterRequest{TunnelType: tunnel}
+	for _, host := range options.hosts() {
+		request.AddAPIHost(host)
 	}
-	if err != nil {
-		return "", err
+	var run RunConfig
+	tag := tagDirect
+	if serverJSON == "" {
+		// Fragments are for the user's own network: a server hides the handshake by itself.
+		request.TLSFragment, request.TLSRecordFragment = options.Fragment, options.RecordFragment
+		if options.Fragment {
+			request.TLSFragmentFallbackDelay = options.FallbackDelay
+		}
+		run = warpDirectRun(settings, answersAreFake(), currentProbeInterface())
+	} else {
+		var server Profile
+		if err := json.Unmarshal([]byte(serverJSON), &server); err != nil {
+			return "", errors.New("server: " + err.Error())
+		}
+		built, skipped, err := buildProbeConfig([]Profile{server}, settings, true)
+		if reason := skipped[0]; reason != "" {
+			return "", errors.New(reason)
+		}
+		if err != nil {
+			return "", err
+		}
+		run, tag = built, ProbeTag(0)
 	}
 	if err := run.AssignBridgePorts(freeLoopbackPort); err != nil {
 		return "", err
@@ -59,31 +71,21 @@ func RegisterWarpIdentityThrough(tunnel, optionsJSON, serverJSON, settingsJSON s
 		}
 		test.NeedXray, test.XrayConfig, test.XrayOutboundDNSStrategy = true, string(xray), run.XrayDNSStrategy
 	}
-	test.AddOutboundTag(ProbeTag(0))
+	test.AddOutboundTag(tag)
 	stop, err := startNativeProbes(warpTests.begin(), run.Carriers)
 	if err != nil {
 		return "", err
 	}
 	defer stop()
-	identity, err := mobile.WarpRegisterThrough(nil, test, request)
-	return warpIdentityJSON(identity, err)
+	return warpIdentityJSON(mobile.WarpRegisterThrough(nil, test, request))
 }
 
-func warpRequest(tunnel, optionsJSON string) (*mobile.WarpRegisterRequest, error) {
-	var options WarpRegistration
-	if optionsJSON != "" {
-		if err := json.Unmarshal([]byte(optionsJSON), &options); err != nil {
-			return nil, err
-		}
-	}
-	request := &mobile.WarpRegisterRequest{TunnelType: tunnel, TLSFragment: options.Fragment, TLSRecordFragment: options.RecordFragment}
-	if options.Fragment {
-		request.TLSFragmentFallbackDelay = options.FallbackDelay
-	}
-	for _, host := range options.hosts() {
-		request.AddAPIHost(host)
-	}
-	return request, nil
+// answersAreFake: the system resolver asks a running tunnel that gives out fake addresses, of no use past it.
+func answersAreFake() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	addresses, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", "api.cloudflareclient.com")
+	return slices.ContainsFunc(addresses, isFakeAddress)
 }
 
 func warpIdentityJSON(identity *mobile.WarpIdentity, err error) (string, error) {
