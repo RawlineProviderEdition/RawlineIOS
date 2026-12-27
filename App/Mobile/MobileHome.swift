@@ -934,6 +934,9 @@ struct ServerRow: View {
                     Text(split.rest).font(.geologica(17, .bold)).lineLimit(1)
                     if warp { WarpMark() }
                 }
+                if let description = profile.serverDescription, !description.isEmpty {
+                    Text(description).font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
+                }
                 Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
             }
             .padding(.leading, 12).padding(.vertical, 10)

@@ -5,6 +5,7 @@ import Foundation
 struct StoredProfile: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
+    var serverDescription: String? = nil
     var type: String
     var supported: Bool
     var native: Bool
@@ -39,8 +40,10 @@ struct StoredProfile: Codable, Identifiable, Hashable {
         return items.compactMap { item in
             guard let raw = try? JSONSerialization.data(withJSONObject: item),
                   let json = String(data: raw, encoding: .utf8) else { return nil }
+            let desc = (item["server_description"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return StoredProfile(
                 name: item["name"] as? String ?? "?",
+                serverDescription: desc,
                 type: item["type"] as? String ?? "?",
                 supported: item["supported"] as? Bool ?? false,
                 native: item["native"] as? Bool ?? false,

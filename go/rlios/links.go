@@ -17,10 +17,11 @@ import (
 // endpoint) without its tag; the config builder tags it. Native transports that are not linked into
 // the iOS core yet keep their link and stay Supported=false until their stage lands.
 type Profile struct {
-	Name     string         `json:"name"`
-	Type     string         `json:"type"`
-	Link     string         `json:"link,omitempty"`
-	Outbound map[string]any `json:"outbound,omitempty"`
+	Name              string         `json:"name"`
+	ServerDescription string         `json:"server_description,omitempty"`
+	Type              string         `json:"type"`
+	Link              string         `json:"link,omitempty"`
+	Outbound          map[string]any `json:"outbound,omitempty"`
 	// Xray is an Xray outbound for links sing-box cannot carry; the extension runs it behind a
 	// loopback SOCKS bridge (see xray.go).
 	Xray      map[string]any `json:"xray,omitempty"`
@@ -66,6 +67,9 @@ func ParseText(text string) ([]Profile, error) {
 	}
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
 		if profiles, err := parseJSON(text); err == nil {
+			for i := range profiles {
+				applyServerDescription(&profiles[i])
+			}
 			return profiles, nil
 		}
 	}
@@ -86,7 +90,11 @@ func ParseText(text string) ([]Profile, error) {
 		return []Profile{p}, nil
 	}
 	if looksLikeClash(text) {
-		return parseClash(text)
+		profiles, err := parseClash(text)
+		for i := range profiles {
+			applyServerDescription(&profiles[i])
+		}
+		return profiles, err
 	}
 	if !strings.Contains(text, "://") {
 		if decoded, ok := decodeBase64(text); ok && strings.Contains(decoded, "://") {
@@ -120,6 +128,9 @@ func ParseText(text string) ([]Profile, error) {
 			return nil, errors.New(failures[0])
 		}
 		return nil, errors.New("no profiles found")
+	}
+	for i := range profiles {
+		applyServerDescription(&profiles[i])
 	}
 	return profiles, nil
 }
@@ -232,6 +243,7 @@ func ParseLink(link string) (Profile, error) {
 	} else if p.needsAccount {
 		p.Supported = false
 	}
+	applyServerDescription(&p)
 	if p.Name == "" {
 		if p.Outbound != nil {
 			p.Name = fmt.Sprintf("%s %v:%v", p.Type, p.Outbound["server"], p.Outbound["server_port"])
