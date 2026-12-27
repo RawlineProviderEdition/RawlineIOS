@@ -606,11 +606,11 @@ func freeturnData(output string) (map[string]any, error) {
 	return j.Data, nil
 }
 
-// MRTT 2.6's server release (MrttBundle).
+// MRTT 2.7's server release (MrttBundle).
 const (
-	mrttBundleURL    = "https://github.com/ttrroyy/MRTT/releases/download/v2.6/mrtt_server-v2.6.tar.gz"
-	mrttBundleSHA256 = "2dce5185a56729802e9f3c5051f8b8ed253921e79655ee97f28245e6a0d23599"
-	mrttBundleDir    = "mrtt-server-v2.6/"
+	mrttBundleURL    = "https://github.com/ttrroyy/MRTT/releases/download/v2.7/mrtt_server-v2.7.tar.gz"
+	mrttBundleSHA256 = "7f025dd9aedbd302a2387990329f6ed3358ee01d1d1b181b5e3efd1097389afa"
+	mrttBundleDir    = "mrtt-server-v2.7/"
 )
 
 func deployArch(machine string) (string, error) {

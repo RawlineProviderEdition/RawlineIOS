@@ -983,8 +983,8 @@ TURN_TIMER = """\
 def relays(core: Path):
     """The transports over calls: up to 18 sessions at once, so what one of them holds counts 18 times."""
     carriers = core / "carriers"
-    for name in ("qwdtt", "mrtt"):
-        (carriers / name / "replay_seen.go").write_text(REPLAY % name, encoding="utf-8", newline="\n")
+    # MRTT 2.7 has a bitmap of its own, and a limited pipe that loses packets (dtls_pipe.go).
+    (carriers / "qwdtt/replay_seen.go").write_text(REPLAY % "qwdtt", encoding="utf-8", newline="\n")
     streams = carriers / "qwdtt/rtp_streams.go"
     replace(streams, "\tssrc    uint32\n\thighest uint64\n\tseen    map[[12]byte]uint64\n", "\tssrc uint32\n\treplaySeen\n")
     replace(streams, "\t\tssrc:    ssrc,\n\t\thighest: 1<<32 | uint64(seq),\n\t\tseen:    make(map[[12]byte]uint64, 4096),\n",
@@ -996,21 +996,6 @@ def relays(core: Path):
     if count != 1:
         raise ValueError(f"Pinned source changed; review {streams}")
     streams.write_text(text, encoding="utf-8", newline="\n")
-    # MRTT goes by the time in the packet; the number says which one it is.
-    obfs = carriers / "mrtt/obfs.go"
-    replace(obfs, "\tseen        map[[12]byte]uint64\n", "\tseen        replaySeen\n")
-    replace(obfs, "\tvar nonce [12]byte\n\tcopy(nonce[:], obfsBuildNonce(ssrc, seq, ts))\n\tw.mu.Lock()", "\tw.mu.Lock()")
-    replace(obfs, "\t\tw.seen = make(map[[12]byte]uint64)\n", "\t\tw.seen.highest = 1<<32 | uint64(seq)\n")
-    replace(obfs, "\tif _, exists := w.seen[nonce]; exists {\n\t\treturn false\n\t}\n", "")
-    replace(obfs, "\tif extended > w.highestTime {\n\t\tw.highestTime = extended\n\t}\n",
-            "\tindex := w.seen.near(seq)\n\tif index < w.seen.highest && extended > w.highestTime+replayWindowSpan {\n"
-            "\t\tindex += 1 << 16 // more than half of the numbers were lost on the way\n\t}\n"
-            "\tw.highestTime = max(w.highestTime, extended)\n\treturn w.seen.take(index)\n}\n")
-    text = obfs.read_text(encoding="utf-8")
-    text, count = re.subn(r"\tif len\(w\.seen\) >= replayWindowMaxEntries \{.*?\n}\n", "", text, count=1, flags=re.S)
-    if count != 1:
-        raise ValueError(f"Pinned source changed; review {obfs}")
-    obfs.write_text(text, encoding="utf-8", newline="\n")
     # The pipe between DTLS and the call kept the largest burst it ever held, two for each session: 6 MB for a
     # hundred sessions with nothing in them. Its bytes are in blocks that all pipes share.
     pipe = own_copy(core, "github.com/cbeuw/connutil") / "bufferedPacketPipe.go"
@@ -1056,7 +1041,7 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
 }
 """)
     # And it had no end: an upload faster than the call waited in it whole. FreeTurn has a limit there too.
-    for path, count in (("qwdtt/session.go", 2), ("mrtt/session.go", 2), ("wdttplus/session.go", 1)):
+    for path, count in (("qwdtt/session.go", 2), ("wdttplus/session.go", 1)):
         replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LossyPacketPipe({64 * KB})", count)
     # 64 KB to read packets with that the relays make no larger than 1.7 KB.
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
