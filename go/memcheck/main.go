@@ -68,6 +68,10 @@ type sample struct {
 	text       string         // what is imported when it is no link
 	group      int            // so many of the link behind an auto-select, as an Xray balancer comes in
 	stall      bool           // that auto-select has the check for freezing servers
+	relay      bool           // its server is a program of its own (relay.go), which reaches the address outside
+	turns      string         // samples with the same word here take turns: their servers would be in each other's way
+	account    string         // the account its TURN is of
+	set        map[string]any // settings of the transport beside the link's
 }
 
 func must[T any](v T, err error) T {
@@ -141,7 +145,7 @@ func samples(dir, pin string, port int) []sample {
 	}
 	muxed := in("shadowsocks", map[string]any{"method": "aes-128-gcm", "password": "pw", "multiplex": map[string]any{"enabled": true}})
 	const ssKey = "8JCsPssfgS8tiRwiMlhARg=="
-	return []sample{
+	list := []sample{
 		{name: "openvpn udp", text: ovpn("udp"), endpoint: true, box: vpn("openvpn-server", map[string]any{"network": "udp", "tls": ovpnTLS})},
 		{name: "openvpn tcp", text: ovpn("tcp"), endpoint: true, box: vpn("openvpn-server", map[string]any{"network": "tcp", "tls": ovpnTLS})},
 		{name: "sstp", link: fmt.Sprintf("sstp://u:pw@127.0.0.1:%d?sni=a.test&insecure=1", port), endpoint: true, box: vpn("sstp-server", nil)},
@@ -211,6 +215,7 @@ func samples(dir, pin string, port int) []sample {
 			box: map[string]any{"type": "trojan", "tag": "in", "listen": "127.0.0.1", "listen_port": port,
 				"users": []any{map[string]any{"password": "pw"}}, "tls": boxTLS}},
 	}
+	return append(list, relaySamples(dir, port)...)
 }
 
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
@@ -532,8 +537,16 @@ func client(s sample, originAddr string, mixedPort int) error {
 	if err != nil {
 		return err
 	}
+	if s.account != "" {
+		profile.Account = s.account
+	}
+	for k, v := range s.set {
+		profile.Carrier[k] = v
+	}
+	leaseRelay(mixedPort - 2000)
 	settings := rlios.DefaultSettings()
 	settings.LogLevel = "error"
+	settings.VKAccount = &rlios.VKAccount{Token: "memcheck", DeviceID: "memcheck"}
 	if level := os.Getenv("LOG"); level != "" {
 		settings.LogLevel = level
 	}
@@ -761,7 +774,11 @@ func main() {
 			}
 			switch os.Args[1] {
 			case "server":
-				server(s, fmt.Sprintf("127.0.0.1:%d", port+1000), port)
+				at := "127.0.0.1"
+				if s.relay {
+					at = outside
+				}
+				server(s, fmt.Sprintf("%s:%d", at, port+1000), port)
 				return
 			case "phone":
 				phone(mixedPort, port)
@@ -772,8 +789,8 @@ func main() {
 			if s.endpoint || warpToo {
 				originAddr = fmt.Sprintf("10.9.0.1:%d", port+1000)
 			}
-			if s.outside {
-				originAddr = fmt.Sprintf("203.0.113.1:%d", port+1000)
+			if s.outside || s.relay {
+				originAddr = fmt.Sprintf("%s:%d", outside, port+1000)
 			}
 			if err := client(s, originAddr, mixedPort); err != nil {
 				fmt.Printf("%-22s FAILED: %v\n", s.name, err)
@@ -787,12 +804,20 @@ func main() {
 	var failed atomic.Bool
 	var running sync.WaitGroup
 	slots := make(chan struct{}, envInt("PARALLEL", 3))
+	turns := map[string]*sync.Mutex{}
 	for i, s := range samples(dir, pin, 0) {
 		if only := os.Getenv("ONLY"); only != "" && !strings.Contains(s.name, only) {
 			continue
 		}
-		slots <- struct{}{}
+		turn := turns[s.turns]
+		if turn == nil || s.turns == "" {
+			turn = &sync.Mutex{}
+			turns[s.turns] = turn
+		}
 		running.Go(func() {
+			turn.Lock()
+			defer turn.Unlock()
+			slots <- struct{}{}
 			defer func() { <-slots }()
 			err := measure(s.name, dir, pin, i)
 			if err != nil {

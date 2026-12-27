@@ -1,0 +1,37 @@
+"""Readies a RawlineCore that prepare_core_ios.sh prepared for memcheck on Linux (-tags memcheck).
+
+usage: prepare.py <RawlineCore dir>
+
+The transports are then the ones the extension runs, started the way it starts them; and qWDTT's account helper, which
+the others that need a TURN relay ask too, can be given one instead of a call service's.
+"""
+import sys
+from pathlib import Path
+
+core = Path(sys.argv[1])
+for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go"):
+    path = core / "rlios" / name
+    text = path.read_text(encoding="utf-8")
+    before = "//go:build rlios_core && darwin\n"
+    assert text.startswith(before), name + " changed"
+    path.write_text(text.replace(before, "//go:build memcheck || (rlios_core && darwin)\n", 1), encoding="utf-8", newline="\n")
+(core / "rlios" / "memcheck.go").write_text('''//go:build memcheck
+
+package rlios
+
+// NewCarrier is a transport as the tunnel makes it.
+func NewCarrier(kind string) (Carrier, error) { return newCarrier(kind) }
+''', encoding="utf-8", newline="\n")
+
+path = core / "carriers" / "qwdtt" / "turn_account.go"
+text = path.read_text(encoding="utf-8")
+before = "func (l *accountLeaser) fetch(ctx context.Context, call *accountCall) (turnLease, error) {\n"
+assert text.count(before) == 1, "turn_account.go changed"
+path.write_text(text.replace(before, before + '''	if MemcheckLease != nil {
+		user, pass, urls := MemcheckLease()
+		return turnLease{User: user, Pass: pass, URLs: urls}, nil
+	}
+''') + '''
+// MemcheckLease stands in for the call service.
+var MemcheckLease func() (user, pass string, urls []string)
+''', encoding="utf-8", newline="\n")

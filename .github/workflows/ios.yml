@@ -67,6 +67,7 @@ jobs:
           cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
           mkdir -p "$CORE_DIR/core/cmd/memcheck"
           cp go/memcheck/*.go "$CORE_DIR/core/cmd/memcheck/"
+          python3 go/memcheck/prepare.py "$CORE_DIR/core"
           echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
       - name: Check every sample link's config
         working-directory: ${{ env.CORE_DIR }}/core
@@ -81,8 +82,18 @@ jobs:
           LIMIT_MB: 50
           PARALLEL: 2
         run: |
-          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
-          "$RUNNER_TEMP/memcheck"
+          export CGO_ENABLED=0 SERVERS="$RUNNER_TEMP/servers"
+          go build -ldflags=-checklinkname=0 -tags memcheck,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
+          # The relay transports' own servers, of the commits prepare_core_ios.sh took the clients from.
+          mkdir -p "$SERVERS"
+          SRC="$CORE_DIR/.rlios-src"
+          go -C "$SRC/mrtt" build -o "$SERVERS/mrtt" ./server
+          go -C "$SRC/wdttplus" build -o "$SERVERS/wdttplus" .
+          go -C "$SRC/free-turn-proxy" build -o "$SERVERS/freeturn" ./cmd/server
+          go -C "$SRC/fedarisha" build -o "$SERVERS/s3bypass" ./main
+          # They open TUN interfaces, and need an address that is not the loopback.
+          sudo ip addr add 203.0.113.1/32 dev lo
+          sudo env LIMIT_MB="$LIMIT_MB" PARALLEL="$PARALLEL" SERVERS="$SERVERS" "$RUNNER_TEMP/memcheck"
 
   core:
     name: RawlineCore xcframework

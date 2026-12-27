@@ -1,0 +1,294 @@
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"RawlineCore/carriers/qwdtt"
+
+	"github.com/pion/turn/v5"
+)
+
+// The transports that go through a TURN relay, and S3 Bypass. Their servers are the real ones, built by CI from the
+// commits the clients are of into $SERVERS; the relay and the bucket are of this file. They need an address that is
+// not the loopback (CI gives it to lo) and, for the servers' own TUN, root.
+const outside = "203.0.113.1"
+
+func relaySamples(dir string, port int) []sample {
+	if os.Getenv("SERVERS") == "" {
+		return nil
+	}
+	peer := fmt.Sprintf("%s:%d", outside, port)
+	mrtt := func(workers int, transport string) sample {
+		return sample{name: fmt.Sprintf("mrtt %d %s", workers, transport), link: mrttLink(dir, port, workers), relay: true, turns: "mrtt",
+			set: map[string]any{"turn_transport": transport}, serve: func() {
+				relayServer(port)
+				bindingServer(dir, port)
+				list := file("mrtt.json", `{"passwords":[{"password":"pw","name":"memcheck"}]}`)
+				program("mrtt", "-no-web", "-no-nat", "-allow-private-raw", "-listen", peer, "-desired", list, "-config-dir", folder(),
+					"-iface", "mtcheck", "-tun-addr", "10.77.0.1/24")
+			}}
+	}
+	wdttServer := func() {
+		relayServer(port)
+		program("wdttplus", "-listen", peer, "-wg-port", fmt.Sprint(port-2000), "-wg-backend", "userspace", "-password", "pw",
+			"-config-dir", folder(), "-max-client-mbps", "0", "-dns", "1.1.1.1")
+	}
+	wdttplus := func(workers int) sample {
+		return sample{name: fmt.Sprintf("wdtt plus %d", workers), relay: true, turns: "wdtt", account: "vk", serve: wdttServer,
+			link: fmt.Sprintf("wdtt://connect?v=1&host=%s&dtls=%d&wg=%d&local=9000&password=pw&workers=%d", outside, port, port-2000, workers)}
+	}
+	qwdtt := func(workers int) sample {
+		return sample{name: fmt.Sprintf("qwdtt %d", workers), relay: true, turns: "wdtt", account: "vk", serve: wdttServer,
+			link: fmt.Sprintf("qwdtt://config?peer=%s&pass=pw&workers=%d&mode=wg&turn_transport=udp", url.QueryEscape(peer), workers)}
+	}
+	server, client := wgKey(1), wgKey(2)
+	key := strings.Repeat("ab", 32)
+	freeturn := func(threads int) sample {
+		link := must(json.Marshal(map[string]any{"v": 1, "peer": peer, "provider": "vk", "transport": "tcp", "mode": "udp", "obf": "rtpopus3",
+			"key": key, "n": threads, "spc": 12, "cid": "memcheck", "wg": fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\nMTU = 1280\n"+
+				"[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0\nEndpoint = 127.0.0.1:%d\nPersistentKeepalive = 25\n", b64(client.Bytes()), b64(server.PublicKey().Bytes()), port-2000)}))
+		return sample{name: fmt.Sprintf("freeturn %d", threads), link: "freeturn://" + base64.RawURLEncoding.EncodeToString(link), endpoint: true, turns: "freeturn",
+			box: map[string]any{"type": "wireguard", "tag": "in", "address": []string{"10.9.0.1/32"}, "private_key": b64(server.Bytes()), "listen_port": port - 2000, "mtu": 1280,
+				"peers": []any{map[string]any{"public_key": b64(client.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}},
+			serve: func() {
+				relayServer(port)
+				program("freeturn", "-listen", peer, "-connect", fmt.Sprintf("127.0.0.1:%d", port-2000), "-obf-profile", "rtpopus3", "-obf-key", key)
+			}}
+	}
+	store := map[string]any{"type": "s3", "bucket": "b", "endpoint": fmt.Sprintf("http://127.0.0.1:%d", port-2000), "region": "us-east-1",
+		"accessKey": "memcheck", "secretKey": "memcheck"}
+	own := map[string]any{"prefix": "u/"}
+	for k, v := range store {
+		own[k] = v
+	}
+	return []sample{
+		mrtt(9, "udp"), mrtt(100, "udp"), mrtt(9, "tcp"),
+		wdttplus(18), wdttplus(108),
+		qwdtt(9), qwdtt(54),
+		freeturn(12), freeturn(48),
+		{name: "s3 bypass", relay: true, turns: "s3",
+			text: string(must(json.Marshal(map[string]any{"outbounds": []any{map[string]any{"tag": "proxy", "protocol": "fedarisha", "settings": map[string]any{"storage": own}}}}))),
+			serve: func() {
+				bucket(port - 2000)
+				config := must(json.Marshal(map[string]any{"log": map[string]any{"loglevel": "warning"},
+					"inbounds": []any{map[string]any{"tag": "in", "listen": "127.0.0.1", "port": port, "protocol": "fedarisha",
+						"settings": map[string]any{"storage": store, "clients": []any{map[string]any{"id": "u", "email": "u"}}}}},
+					"outbounds": []any{map[string]any{"protocol": "freedom"}}}))
+				program("s3bypass", "run", "-c", file("s3.json", string(config)))
+			}},
+	}
+}
+
+func folder() string { return must(os.MkdirTemp("", "memcheck-server")) }
+
+func file(name, text string) string {
+	path := filepath.Join(folder(), name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		panic(err)
+	}
+	return path
+}
+
+// program runs a server of $SERVERS until this process ends.
+func program(name string, args ...string) {
+	c := exec.Command(filepath.Join(os.Getenv("SERVERS"), name), args...)
+	out := &lastLines{}
+	c.Stdout, c.Stderr = out, out
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	started := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread() // the signal comes when the thread that started it ends
+		if err := c.Start(); err != nil {
+			started <- err
+			return
+		}
+		started <- nil
+		err := c.Wait()
+		fmt.Fprintf(os.Stderr, "server %s ended: %v\n%s\n", name, err, out)
+	}()
+	if err := <-started; err != nil {
+		panic(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+}
+
+// lastLines keeps the end of what is written to it, and passes all of it on with $LOG.
+type lastLines struct {
+	access sync.Mutex
+	text   []byte
+}
+
+func (l *lastLines) Write(b []byte) (int, error) {
+	l.access.Lock()
+	defer l.access.Unlock()
+	if os.Getenv("LOG") != "" {
+		_, _ = os.Stderr.Write(b)
+	}
+	l.text = append(l.text, b...)
+	if n := len(l.text) - 6000; n > 0 {
+		l.text = append([]byte(nil), l.text[n:]...)
+	}
+	return len(b), nil
+}
+
+func (l *lastLines) String() string {
+	l.access.Lock()
+	defer l.access.Unlock()
+	return string(l.text)
+}
+
+const turnUser, turnPass, turnRealm = "memcheck", "relay", "memcheck"
+
+func turnPort(port int) int { return port - 1000 }
+
+// relayServer is the call service's TURN, over UDP and TCP.
+func relayServer(port int) {
+	addr := fmt.Sprintf("%s:%d", outside, turnPort(port))
+	relay := func() turn.RelayAddressGenerator {
+		return &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP(outside), Address: outside}
+	}
+	udp := must(net.ListenPacket("udp4", addr))
+	_ = udp.(*net.UDPConn).SetReadBuffer(4 << 20)
+	key := md5.Sum([]byte(turnUser + ":" + turnRealm + ":" + turnPass))
+	must(turn.NewServer(turn.ServerConfig{Realm: turnRealm,
+		AuthHandler: func(ask *turn.RequestAttributes) (string, []byte, bool) {
+			return ask.Username, key[:], ask.Username == turnUser
+		},
+		PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: udp, RelayAddressGenerator: relay()}},
+		ListenerConfigs:   []turn.ListenerConfig{{Listener: must(net.Listen("tcp4", addr)), RelayAddressGenerator: relay()}},
+	}))
+}
+
+// leaseRelay makes the client's account helper hand out that relay, where it would ask a call service.
+func leaseRelay(port int) {
+	address := fmt.Sprintf("turn:%s:%d", outside, turnPort(port))
+	qwdtt.MemcheckLease = func() (string, string, []string) { return turnUser, turnPass, []string{address} }
+}
+
+// bindingServer is the part of an MRTT server that gives a config its TURN.
+func bindingServer(dir string, port int) {
+	go func() {
+		panic(http.ListenAndServeTLS(fmt.Sprintf("%s:%d", outside, port-2000), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"),
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"username": turnUser, "password": turnPass, "vk_call_slots": 11,
+					"urls": []string{fmt.Sprintf("turn:%s:%d", outside, turnPort(port))}, "expires_at": time.Now().Add(9 * time.Minute).Unix()})
+			})))
+	}()
+}
+
+// mrttLink is an MRTT config whose TURN the server gives.
+func mrttLink(dir string, port, workers int) string {
+	cert := string(must(os.ReadFile(filepath.Join(dir, "cert.pem"))))
+	der := must(base64.StdEncoding.DecodeString(strings.NewReplacer("-----BEGIN CERTIFICATE-----", "", "-----END CERTIFICATE-----", "", "\n", "").Replace(cert)))
+	pin := sha256.Sum256(der)
+	binding := must(json.Marshal(map[string]any{"provider": "vk", "peer": fmt.Sprintf("%s:%d", outside, port), "workers": 100, "server_selected": true,
+		"grant": base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "pin": "sha256/" + base64.StdEncoding.EncodeToString(pin[:]),
+		"url": fmt.Sprintf("https://%s:%d/api/turn-binding", outside, port-2000)}))
+	plain := "connect?" + url.Values{"v": {"3"}, "host": {outside}, "peer": {fmt.Sprint(port)}, "password": {"pw"}, "workers": {fmt.Sprint(workers)},
+		"binding": {string(binding)}}.Encode()
+	key := sha256.Sum256([]byte("mrtt-chiper-key"))
+	gcm := must(cipher.NewGCM(must(aes.NewCipher(key[:]))))
+	nonce := make([]byte, gcm.NonceSize())
+	_, _ = rand.Read(nonce)
+	return "mrtt://" + base64.RawURLEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), nil))
+}
+
+// bucket is as much of S3 as S3 Bypass uses.
+func bucket(port int) {
+	type object struct {
+		data []byte
+		at   time.Time
+	}
+	var access sync.Mutex
+	objects := map[string]object{}
+	type content struct {
+		Key          string
+		LastModified string
+		Size         int
+	}
+	type prefix struct{ Prefix string }
+	type listing struct {
+		XMLName        xml.Name `xml:"ListBucketResult"`
+		IsTruncated    bool
+		Contents       []content
+		CommonPrefixes []prefix
+	}
+	go func() {
+		panic(http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/b"), "/")
+			q := r.URL.Query()
+			body, _ := io.ReadAll(r.Body)
+			time.Sleep(20 * time.Millisecond) // a bucket is never as near as the loopback
+			access.Lock()
+			defer access.Unlock()
+			switch {
+			case r.Method == http.MethodPut:
+				objects[key] = object{body, time.Now()}
+			case r.Method == http.MethodDelete:
+				delete(objects, key)
+				w.WriteHeader(http.StatusNoContent)
+			case r.Method == http.MethodPost && q.Has("delete"):
+				var ask struct {
+					Object []struct{ Key string }
+				}
+				_ = xml.Unmarshal(body, &ask)
+				for _, o := range ask.Object {
+					delete(objects, o.Key)
+				}
+				_, _ = io.WriteString(w, `<DeleteResult></DeleteResult>`)
+			case r.Method == http.MethodHead && key == "":
+			case key == "":
+				var out listing
+				seen := map[string]bool{}
+				for name, o := range objects {
+					rest, ok := strings.CutPrefix(name, q.Get("prefix"))
+					if !ok {
+						continue
+					}
+					if at := strings.Index(rest, "/"); at >= 0 && q.Get("delimiter") == "/" {
+						if folder := q.Get("prefix") + rest[:at+1]; !seen[folder] {
+							seen[folder] = true
+							out.CommonPrefixes = append(out.CommonPrefixes, prefix{folder})
+						}
+						continue
+					}
+					out.Contents = append(out.Contents, content{name, o.at.UTC().Format("2006-01-02T15:04:05.000Z"), len(o.data)})
+				}
+				sort.Slice(out.Contents, func(i, j int) bool { return out.Contents[i].Key < out.Contents[j].Key })
+				w.Header().Set("Content-Type", "application/xml")
+				_ = xml.NewEncoder(w).Encode(out)
+			default:
+				o, ok := objects[key]
+				if !ok {
+					w.Header().Set("Content-Type", "application/xml")
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, `<Error><Code>NoSuchKey</Code></Error>`)
+					return
+				}
+				w.Header().Set("Content-Length", fmt.Sprint(len(o.data)))
+				_, _ = w.Write(o.data)
+			}
+		})))
+	}()
+}
