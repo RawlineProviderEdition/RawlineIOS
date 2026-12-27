@@ -70,6 +70,7 @@ type sample struct {
 	stall      bool           // that auto-select has the check for freezing servers
 	relay      bool           // its server is a program of its own (relay.go), which reaches the address outside
 	turns      string         // samples with the same word here take turns: their servers would be in each other's way
+	program    string         // memcheck of $SERVERS that has its library: all of that process counts
 	account    string         // the account its TURN is of
 	set        map[string]any // settings of the transport beside the link's
 }
@@ -461,11 +462,17 @@ func peakOf(samples *[]uint64) uint64 {
 }
 
 // held is what the Go runtime took from the system and did not give back: the part of the footprint that is ours.
+// With a transport in Rust, its part too.
 func held() uint64 {
+	if withLibrary {
+		return anonymous("self")
+	}
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	return m.Sys - m.HeapReleased
+	return m.Sys - m.HeapReleased + native()
 }
+
+var withLibrary = strings.HasPrefix(filepath.Base(self), "memcheck-")
 
 // WARP=1 measures every sample with WARP for all traffic behind it (the app's setting): WireGuard inside the server.
 var (
@@ -819,10 +826,10 @@ func main() {
 			defer turn.Unlock()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			err := measure(s.name, dir, pin, i)
+			err := measure(s, dir, pin, i)
 			if err != nil {
 				// The peak depends on how the uploads and the collector meet, and a busy runner adds to it: once more.
-				err = measure(s.name, dir, pin, i)
+				err = measure(s, dir, pin, i)
 			}
 			if err != nil {
 				failed.Store(true)
@@ -837,14 +844,18 @@ func main() {
 	}
 }
 
-func measure(name, dir, pin string, i int) error {
+func measure(s sample, dir, pin string, i int) error {
+	name, client := s.name, self
+	if s.program != "" {
+		client = filepath.Join(os.Getenv("SERVERS"), s.program)
+	}
 	port := strconv.Itoa(21000 + i)
 	stop, err := child(name, "server", dir, pin, port, "0")
 	if err != nil {
 		return err
 	}
 	defer stop()
-	cli := exec.Command(self, "client", dir, pin, port, strconv.Itoa(23000+i))
+	cli := exec.Command(client, "client", dir, pin, port, strconv.Itoa(23000+i))
 	cli.Env, cli.Stdout, cli.Stderr = append(os.Environ(), "SAMPLE="+name), os.Stdout, os.Stderr
 	return cli.Run()
 }

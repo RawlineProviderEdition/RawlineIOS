@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# For the memory check on Linux (go/memcheck): a Rust transport the extension has, of the same commit and with the same
+# changes, and its server. Both from the pins of build_rust_ios.sh and build_aivpn_ios.sh.
+#   csqtt, csqtt-compat, csqttr, csqtt26:  <the client as the qWDTT bridge starts it>, <lib>-server
+#   aivpn:                                 libaivpn_core.so, aivpn-server, masks/
+set -euo pipefail
+LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or aivpn}
+OUT=${2:?output folder}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/memrust.XXXXXX")
+TARGET=x86_64-unknown-linux-gnu
+fetch() { # <dir> <url> <commit>
+  git init -q "$1"
+  git -C "$1" fetch -q --depth=1 "$2" "$3"
+  git -C "$1" checkout -q --detach FETCH_HEAD
+}
+if [ "$LIB" = aivpn ]; then
+  eval "$(grep -E '^(AIVPN|TOOLCHAIN)=' "$ROOT/scripts/build_aivpn_ios.sh")"
+  fetch "$WORK/src" https://github.com/infosave2007/aivpn.git "$AIVPN"
+  rustup toolchain install "$TOOLCHAIN" --profile minimal
+  cd "$WORK/src"
+  cargo +"$TOOLCHAIN" rustc --release --locked -p aivpn-ios-core --lib --crate-type cdylib --no-default-features --target "$TARGET"
+  cargo +"$TOOLCHAIN" build --release --locked -p aivpn-server --bin aivpn-server --target "$TARGET"
+  cp "target/$TARGET/release/libaivpn_core.so" "target/$TARGET/release/aivpn-server" "$OUT/"
+  cp -r assets/masks "$OUT/masks"
+  exit
+fi
+eval "$(grep '^TOOLCHAIN=' "$ROOT/scripts/build_rust_ios.sh")"
+eval "$(sed -n "/^  $LIB) NAME=/,/;;/p" "$ROOT/scripts/build_rust_ios.sh" | sed "s/^  $LIB) //; s/;;//")"
+fetch "$WORK/src" "$URL" "$PIN"
+RAWLINE_PIN=$(sed -n 's/^QWDTT_REF=//p' "$ROOT/core.properties" | tr -d '\r[:space:]')
+git init -q "$WORK/rawline"
+git -C "$WORK/rawline" fetch -q --depth=1 --filter=blob:none https://github.com/ttrroyy/Rawline.git "$RAWLINE_PIN"
+git -C "$WORK/rawline" checkout -q FETCH_HEAD -- script
+rustup toolchain install "$TOOLCHAIN" --profile minimal
+rustup target add --toolchain "$TOOLCHAIN" "$TARGET"
+# The server first: the preparation is of the client alone.
+(cd "$WORK/src/rust-server" && cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET")
+cp "$WORK/src/rust-server/target/$TARGET/release/csqtt" "$OUT/$LIB-server"
+python3 "$WORK/rawline/script/$PREPARE" "$WORK/src"
+cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET" --manifest-path "$WORK/src/rust-client/Cargo.toml"
+case "$LIB" in
+  csqtt-compat) CLIENT=csqtt-compat ;;
+  *) CLIENT=$LIB-transport ;;
+esac
+cp "$WORK/src/rust-client/target/$TARGET/release/client" "$OUT/$CLIENT"

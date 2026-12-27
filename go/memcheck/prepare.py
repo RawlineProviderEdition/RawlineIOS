@@ -15,6 +15,11 @@ for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core
     before = "//go:build rlios_core && darwin\n"
     assert text.startswith(before), name + " changed"
     path.write_text(text.replace(before, "//go:build memcheck || (rlios_core && darwin)\n", 1), encoding="utf-8", newline="\n")
+path = core / "rlios" / "carrier_aivpn_core.go"
+text = path.read_text(encoding="utf-8")
+before = "//go:build rlios_core && ios && cgo\n"
+assert text.startswith(before), "carrier_aivpn_core.go changed"
+path.write_text(text.replace(before, "//go:build memcheck_aivpn || (rlios_core && ios && cgo)\n", 1), encoding="utf-8", newline="\n")
 (core / "rlios" / "memcheck.go").write_text('''//go:build memcheck
 
 package rlios

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/flate"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/md5"
@@ -76,6 +78,28 @@ func relaySamples(dir string, port int) []sample {
 				program("freeturn", "-listen", peer, "-connect", fmt.Sprintf("127.0.0.1:%d", port-2000), "-obf-profile", "rtpopus3", "-obf-key", key)
 			}}
 	}
+	csqtt := func(version, lib string, workers int) sample {
+		return sample{name: fmt.Sprintf("csqtt %s %d", version, workers), relay: true, turns: "csqtt", account: "vk", set: map[string]any{"workers": workers},
+			link: fmt.Sprintf("csqtt://connect?v=2&host=%s&peer=%d&password=memcheck-pw&csqtt_version=%s", outside, port, version),
+			serve: func() {
+				relayServer(port)
+				program(lib+"-server", "--listen", peer, "--web-port", fmt.Sprint(port-2000), "--config-dir", folder(), "--password", "memcheck-pw",
+					"--web-pass", "memcheck-pw", "--dns", "1.1.1.1")
+			}}
+	}
+	olcrtc := func(transport string) sample {
+		room := fmt.Sprintf("https://%s:8443/memcheck%d", outside, port)
+		return sample{name: "olcrtc jitsi " + transport, relay: true, link: "olcrtc://jitsi?" + transport + "@" + room + "#" + key, serve: func() {
+			program("olcrtc", file("server.yaml", fmt.Sprintf("mode: srv\nauth: { provider: jitsi }\nroom: { id: %q }\ncrypto: { key: %q }\n"+
+				"net: { transport: %s, dns: \"8.8.8.8:53\" }\nudp: { enabled: true }\n", room, key, transport)))
+		}}
+	}
+	secret := strings.Repeat("memcheck", 4)
+	flux := must(json.Marshal(map[string]any{"negotiate": true, "secret": secret, "transports": []any{map[string]any{"type": "direct", "dial": peer}}}))
+	var packed bytes.Buffer
+	deflate := must(flate.NewWriter(&packed, flate.BestCompression))
+	_, _ = deflate.Write(flux)
+	_ = deflate.Close()
 	store := map[string]any{"type": "s3", "bucket": "b", "endpoint": fmt.Sprintf("http://127.0.0.1:%d", port-2000), "region": "us-east-1",
 		"accessKey": "memcheck", "secretKey": "memcheck"}
 	own := map[string]any{"prefix": "u/"}
@@ -87,6 +111,22 @@ func relaySamples(dir string, port int) []sample {
 		wdttplus(18), wdttplus(108),
 		qwdtt(9), qwdtt(54),
 		freeturn(12), freeturn(48),
+		csqtt("2.5.0", "csqtt", 10), csqtt("2.5.0", "csqtt", 100),
+		csqtt("2.1.9", "csqtt-compat", 10), csqtt("2.1.9", "csqtt-compat", 100),
+		csqtt("2.5.3", "csqttr", 10), csqtt("2.5.3", "csqttr", 100),
+		csqtt("2.6.0", "csqtt26", 10), csqtt("2.6.0", "csqtt26", 100),
+		{name: "aivpn", relay: true, link: aivpnLink(peer), program: "memcheck-aivpn", serve: func() {
+			at := os.Getenv("SERVERS")
+			program("aivpn-server", "--listen", peer, "--config", filepath.Join(at, "aivpn.json"), "--key-file", filepath.Join(at, "aivpn.key"),
+				"--clients-db", filepath.Join(at, "aivpn-clients.json"), "--audit-log", filepath.Join(folder(), "audit.log"),
+				"--per-ip-pps-limit", "1000000", "--per-ip-authenticated-pps-limit", "10000000")
+		}},
+		olcrtc("datachannel"), olcrtc("vp8channel"),
+		// OpenFlux over its own port; its other transports are documents and rooms of services that have no server to run.
+		{name: "openflux direct", relay: true, link: "openflux://v1/" + base64.RawURLEncoding.EncodeToString(packed.Bytes()), serve: func() {
+			program("openflux", "--role=exit", "--mode=l4", "--negotiate", "--transports=direct:100", "--direct-listen="+peer,
+				"--encryption-key-file="+file("key", secret), "--cookie-store="+filepath.Join(folder(), "cookies.json"))
+		}},
 		{name: "s3 bypass", relay: true, turns: "s3",
 			text: string(must(json.Marshal(map[string]any{"outbounds": []any{map[string]any{"tag": "proxy", "protocol": "fedarisha", "settings": map[string]any{"storage": own}}}}))),
 			serve: func() {
@@ -212,6 +252,46 @@ func mrttLink(dir string, port, workers int) string {
 	nonce := make([]byte, gcm.NonceSize())
 	_, _ = rand.Read(nonce)
 	return "mrtt://" + base64.RawURLEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), nil))
+}
+
+// aivpnLink is the key CI had the server make (aivpn.link), with this address.
+func aivpnLink(peer string) string {
+	text := strings.TrimSpace(string(must(os.ReadFile(filepath.Join(os.Getenv("SERVERS"), "aivpn.link")))))
+	body := strings.TrimRight(strings.TrimPrefix(text, "aivpn://"), "=")
+	var key map[string]any
+	if err := json.Unmarshal(must(base64.RawURLEncoding.DecodeString(strings.NewReplacer("+", "-", "/", "_").Replace(body))), &key); err != nil {
+		panic(err)
+	}
+	key["s"] = peer
+	return "aivpn://" + base64.RawURLEncoding.EncodeToString(must(json.Marshal(key)))
+}
+
+// anonymous is the memory of a process that is not of a file: what a transport that is not Go took.
+func anonymous(pid string) uint64 {
+	status, _ := os.ReadFile("/proc/" + pid + "/status")
+	for line := range strings.Lines(string(status)) {
+		if rest, ok := strings.CutPrefix(line, "RssAnon:"); ok {
+			var kb uint64
+			_, _ = fmt.Sscan(rest, &kb)
+			return kb << 10
+		}
+	}
+	return 0
+}
+
+// native is what the Rust transports hold. In the extension they are libraries; here CSQTT is a child process.
+func native() uint64 {
+	var sum uint64
+	tasks, _ := filepath.Glob("/proc/self/task/*/children")
+	for _, task := range tasks {
+		list, _ := os.ReadFile(task)
+		for _, pid := range strings.Fields(string(list)) {
+			if exe, _ := os.Readlink("/proc/" + pid + "/exe"); strings.HasPrefix(filepath.Base(exe), "csqtt") {
+				sum += anonymous(pid)
+			}
+		}
+	}
+	return sum
 }
 
 // bucket is as much of S3 as S3 Bypass uses.
