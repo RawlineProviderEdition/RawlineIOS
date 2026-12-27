@@ -81,6 +81,18 @@ struct Subscription: Codable, Identifiable, Hashable {
     var policyState: String?
     var routingProvider: String?
     var lastError: String?
+    /// INCY/Happ pre-tunnel bootstrap DoH resolution headers (`server-address-resolve-*`).
+    var serverAddressResolveEnabled: Bool?
+    var serverAddressResolveDNSDomain: String?
+    var serverAddressResolveDNSIP: String?
+
+    var serverAddressResolveDict: [String: Any]? {
+        guard serverAddressResolveEnabled == true else { return nil }
+        var dict: [String: Any] = ["enabled": true]
+        if let domain = serverAddressResolveDNSDomain, !domain.isEmpty { dict["dns_domain"] = domain }
+        if let ip = serverAddressResolveDNSIP, !ip.isEmpty { dict["dns_ip"] = ip }
+        return dict
+    }
 
     /// Runtime fail-closed marker when policy storage could not be verified.
     var parseCorrupted: Bool?
@@ -124,10 +136,16 @@ struct SubscriptionInfo: Codable, Hashable {
     var supportURL: String?
     var announce: String?
     var hideURL: Bool?
+    var serverAddressResolveEnabled: Bool?
+    var serverAddressResolveDNSDomain: String?
+    var serverAddressResolveDNSIP: String?
 
     enum CodingKeys: String, CodingKey {
         case upload, download, total, expire, hasQuota = "has_quota", intervalHours = "interval_hours", title
         case webURL = "web_url", supportURL = "support_url", announce, hideURL = "hide_url"
+        case serverAddressResolveEnabled = "server_address_resolve_enable"
+        case serverAddressResolveDNSDomain = "server_address_resolve_dns_domain"
+        case serverAddressResolveDNSIP = "server_address_resolve_dns_ip"
     }
 }
 

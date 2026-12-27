@@ -301,6 +301,15 @@ final class ProfileStore: ObservableObject {
             if let error { throw error }
             let infoJSON = RliosSubscriptionMetadata(headerJSON, text)
             let info = try? JSONDecoder().decode(SubscriptionInfo.self, from: Data(infoJSON.utf8))
+            // Unconditionally update or clear pre-tunnel bootstrap DoH config on every refresh
+            // (including empty/filtered refreshes) so removed or `0` headers never linger.
+            if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
+                let resolveOn = info?.serverAddressResolveEnabled == true
+                db.subscriptions[i].serverAddressResolveEnabled = resolveOn ? true : nil
+                db.subscriptions[i].serverAddressResolveDNSDomain = resolveOn ? info?.serverAddressResolveDNSDomain : nil
+                db.subscriptions[i].serverAddressResolveDNSIP = resolveOn ? info?.serverAddressResolveDNSIP : nil
+                persist()
+            }
             let hideURL = ManagedSubscriptionPolicy.parseHideURLHeader(headers) || info?.hideURL == true
             let wasManaged = sub.isManaged
             let willBeManaged = wasManaged || hideURL
@@ -434,6 +443,10 @@ final class ProfileStore: ObservableObject {
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
                 db.subscriptions[i].updated = Date()
                 db.subscriptions[i].info = info
+                let resolveOn = info?.serverAddressResolveEnabled == true
+                db.subscriptions[i].serverAddressResolveEnabled = resolveOn ? true : nil
+                db.subscriptions[i].serverAddressResolveDNSDomain = resolveOn ? info?.serverAddressResolveDNSDomain : nil
+                db.subscriptions[i].serverAddressResolveDNSIP = resolveOn ? info?.serverAddressResolveDNSIP : nil
                 db.subscriptions[i].lastError = nil
                 db.subscriptions[i].route = route.isEmpty ? nil : route
                 if !effectiveRouteProvider.isEmpty {

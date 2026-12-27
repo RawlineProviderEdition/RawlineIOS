@@ -382,14 +382,22 @@ final class VPNController: ObservableObject {
     /// The servers as a test takes them: each on the account chosen for it, as when it connects. One whose account is
     /// gone or refused says so instead of being measured on something else.
     static func testJSON(_ profiles: [StoredProfile]) async -> [String] {
+        let subscriptions = await MainActor.run { ProfileStore.shared.db.subscriptions }
         var out: [String] = []
         for profile in profiles {
-            guard TurnChoice.takes(profile) else { out.append(profile.json); continue }
+            let resolveDict = SubscriptionAccessPolicy.subscription(for: profile, in: subscriptions)?.serverAddressResolveDict
+            if !TurnChoice.takes(profile) && resolveDict == nil {
+                out.append(profile.json)
+                continue
+            }
             var problem: String?
             var (json, accounts): (String, [String: Any]) = (profile.json, [:])
-            do { (json, accounts) = try await withAccounts(profile) } catch { problem = error.localizedDescription }
+            if TurnChoice.takes(profile) {
+                do { (json, accounts) = try await withAccounts(profile) } catch { problem = error.localizedDescription }
+            }
             guard var fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { out.append(json); continue }
             for (key, value) in accounts { fields["test_" + key] = value }
+            if let resolveDict { fields["test_server_address_resolve"] = resolveDict }
             if let problem { fields = refused(fields, problem) }
             out.append((try? JSONSerialization.data(withJSONObject: fields)).map { String(decoding: $0, as: UTF8.self) } ?? json)
         }
@@ -589,6 +597,9 @@ final class VPNController: ObservableObject {
             dict["warp"] = object
         }
         let activeSub = SubscriptionAccessPolicy.subscription(for: profile, in: db.subscriptions)
+        if let resolveDict = activeSub?.serverAddressResolveDict {
+            dict["server_address_resolve"] = resolveDict
+        }
         let isManaged = SubscriptionAccessPolicy.isManaged(activeSub)
         dict["block_quic"] = true
         dict["bypass_lan"] = true

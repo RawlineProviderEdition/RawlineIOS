@@ -46,8 +46,9 @@ type Profile struct {
 	// Account: the profile runs on a bound account ("vk"), which the app adds when it connects.
 	Account string `json:"account,omitempty"`
 	// The accounts this server is tested on; only the app's requests for a test carry them (buildProbeConfig).
-	TestVK  *VKAccount  `json:"test_vk_account,omitempty"`
-	TestMAX *MAXAccount `json:"test_max_account,omitempty"`
+	TestVK      *VKAccount                  `json:"test_vk_account,omitempty"`
+	TestMAX     *MAXAccount                 `json:"test_max_account,omitempty"`
+	TestResolve *ServerAddressResolveConfig `json:"test_server_address_resolve,omitempty"`
 
 	needsAccount bool
 	// insecureAssumed: the import turned the certificate check off by itself (https_proxy_check.go).

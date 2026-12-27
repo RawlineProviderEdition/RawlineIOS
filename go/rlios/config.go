@@ -1,6 +1,7 @@
 package rlios
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -85,6 +86,8 @@ type Settings struct {
 	// Managed enforces provider-managed runtime security invariants (fail-closed provider routing,
 	// mandatory QUIC block and LAN bypass, LAN sharing/dashboard/stats disabled).
 	Managed bool `json:"managed,omitempty"`
+	// ServerAddressResolve enables pre-tunnel bootstrap DoH resolution of proxy server hostnames.
+	ServerAddressResolve *ServerAddressResolveConfig `json:"server_address_resolve,omitempty"`
 }
 
 // DefaultLANPort is the LAN proxy's port when none is set.
@@ -270,6 +273,13 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		if settings.ProviderRoute == nil {
 			return RunConfig{}, errors.New("managed subscription requires valid provider routing")
 		}
+	}
+
+	if settings.ServerAddressResolve != nil && settings.ServerAddressResolve.Active() {
+		cfg := settings.ServerAddressResolve.Normalized()
+		profile = PatchProfileServerAddresses(profile, func(host string) (string, bool) {
+			return defaultBootstrapDoHResolver.Resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
+		})
 	}
 
 	if profile.Type == typeFullConfig {
@@ -611,6 +621,16 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	kinds := map[string]bool{}
 	var set proxySet
 	for i, p := range profiles {
+		resolveCfg := p.TestResolve
+		if resolveCfg == nil {
+			resolveCfg = settings.ServerAddressResolve
+		}
+		if resolveCfg != nil && resolveCfg.Active() {
+			cfg := resolveCfg.Normalized()
+			p = PatchProfileServerAddresses(p, func(host string) (string, bool) {
+				return defaultBootstrapDoHResolver.Resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
+			})
+		}
 		// Each profile in a scratch set first, so a broken one leaves no half-added pieces.
 		var one proxySet
 		if err := one.add(p, ProbeTag(i), ""); err != nil {

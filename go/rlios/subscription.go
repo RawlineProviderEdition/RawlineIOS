@@ -443,17 +443,20 @@ func DecryptSubscriptionResponse(finalURL, body, encryptTag, originalURL string)
 
 // SubscriptionInfo is what a provider says about its subscription.
 type SubscriptionInfo struct {
-	Upload        int64  `json:"upload,omitempty"`
-	Download      int64  `json:"download,omitempty"`
-	Total         int64  `json:"total,omitempty"`
-	Expire        int64  `json:"expire,omitempty"`
-	HasQuota      bool   `json:"has_quota,omitempty"`
-	IntervalHours int    `json:"interval_hours,omitempty"`
-	Title         string `json:"title,omitempty"`
-	WebURL        string `json:"web_url,omitempty"`
-	SupportURL    string `json:"support_url,omitempty"`
-	Announce      string `json:"announce,omitempty"`
-	HideURL       bool   `json:"hide_url,omitempty"`
+	Upload                        int64  `json:"upload,omitempty"`
+	Download                      int64  `json:"download,omitempty"`
+	Total                         int64  `json:"total,omitempty"`
+	Expire                        int64  `json:"expire,omitempty"`
+	HasQuota                      bool   `json:"has_quota,omitempty"`
+	IntervalHours                 int    `json:"interval_hours,omitempty"`
+	Title                         string `json:"title,omitempty"`
+	WebURL                        string `json:"web_url,omitempty"`
+	SupportURL                    string `json:"support_url,omitempty"`
+	Announce                      string `json:"announce,omitempty"`
+	HideURL                       bool   `json:"hide_url,omitempty"`
+	ServerAddressResolveEnabled   bool   `json:"server_address_resolve_enable,omitempty"`
+	ServerAddressResolveDNSDomain string `json:"server_address_resolve_dns_domain,omitempty"`
+	ServerAddressResolveDNSIP     string `json:"server_address_resolve_dns_ip,omitempty"`
 }
 
 var base64Like = regexp.MustCompile(`^[A-Za-z0-9+/_-]+={0,2}$`)
@@ -577,6 +580,10 @@ func SubscriptionMetadata(headersJSON, body string) string {
 		}
 	}
 done:
+	resolveCfg := ReadServerAddressResolve(headers, head)
+	info.ServerAddressResolveEnabled = resolveCfg.Enabled
+	info.ServerAddressResolveDNSDomain = resolveCfg.DNSDomain
+	info.ServerAddressResolveDNSIP = resolveCfg.DNSIP
 	for _, u := range []*string{&info.WebURL, &info.SupportURL} {
 		if !isHTTPURL(*u) && !strings.HasPrefix(*u, "tg://") {
 			*u = ""

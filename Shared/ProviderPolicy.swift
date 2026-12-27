@@ -74,6 +74,9 @@ enum ManagedSubscriptionPolicy {
         target.policyUpdatedAt = source.policyUpdatedAt
         target.policyState = source.policyState
         target.routingProvider = source.routingProvider
+        target.serverAddressResolveEnabled = source.serverAddressResolveEnabled
+        target.serverAddressResolveDNSDomain = source.serverAddressResolveDNSDomain
+        target.serverAddressResolveDNSIP = source.serverAddressResolveDNSIP
         target.route = source.route
         if source.providerManaged == true {
             target.url = source.url
