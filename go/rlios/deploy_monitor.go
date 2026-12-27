@@ -35,7 +35,8 @@ func NewAdminMonitor(serverJSON string) *AdminMonitor {
 
 // State is the server's /admin/monitoring as JSON, with "rates" false while its speeds and processor load are not
 // counted yet. {"old":true} is a server before 2.7, {"error":"..."} a request that failed; with "refused" the server
-// was there and said no, and asking it again only adds failed logins for fail2ban to count.
+// was there and said no, and asking it again only adds failed logins for fail2ban to count; with "closed" it was
+// Close that broke it off.
 func (m *AdminMonitor) State() string {
 	out := m.get("/admin/monitoring")
 	if out["error"] == nil && out["old"] == nil {
@@ -106,7 +107,10 @@ func (m *AdminMonitor) get(path string) map[string]any {
 
 func (m *AdminMonitor) failed(err error, refused bool) map[string]any {
 	out := map[string]any{"error": err.Error()}
-	if refused && m.ctx.Err() == nil { // broken off by Close, it says nothing of the server
+	switch {
+	case m.ctx.Err() != nil: // broken off by Close, it says nothing of the server
+		out["closed"] = true
+	case refused:
 		out["refused"] = true
 	}
 	return out

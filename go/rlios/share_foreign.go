@@ -49,23 +49,65 @@ func namedAs(m map[string]any, names ...string) map[string]any {
 // dialer, an interface or a mask would be there for Xray and not for us.
 func xrayNames(out map[string]any) map[string]any {
 	out = namedAs(out, "protocol", "tag", "settings", "streamSettings", "proxySettings", "sendThrough", "mux")
+	namesAt(out, "proxySettings", "tag", "transportLayer")
+	namesAt(out, "mux", "enabled", "concurrency", "xudpConcurrency", "maxConnections", "xudpProxyUDP443")
+	if settings := namesAt(out, "settings", "vnext", "servers", "multiplex"); settings != nil {
+		namesAt(settings, "multiplex", "concurrency", "xudpConcurrency", "maxInnerConns", "xudpMaxInnerConns")
+		for _, k := range []string{"vnext", "servers"} {
+			namesInList(settings, k, "users")
+		}
+	}
 	if stream, ok := out["streamSettings"].(map[string]any); ok {
 		out["streamSettings"] = xrayStreamNames(stream)
 	}
 	return out
 }
 
+// namesAt is namedAs for the block m[key], put back into m; nil when there is none.
+func namesAt(m map[string]any, key string, names ...string) map[string]any {
+	block, ok := m[key].(map[string]any)
+	if !ok {
+		return nil
+	}
+	block = namedAs(block, names...)
+	m[key] = block
+	return block
+}
+
+// namesInList is namesAt for each block of the list m[key], which it returns as it is in m now.
+func namesInList(m map[string]any, key string, names ...string) []any {
+	list, ok := m[key].([]any)
+	if !ok {
+		return nil
+	}
+	list = slices.Clone(list)
+	for i, item := range list {
+		if block, ok := item.(map[string]any); ok {
+			list[i] = namedAs(block, names...)
+		}
+	}
+	m[key] = list
+	return list
+}
+
 func xrayStreamNames(stream map[string]any) map[string]any {
 	stream = namedAs(stream, "network", "method", "security", "sockopt", "finalmask", "realitySettings", "tlsSettings",
 		"xhttpSettings", "splithttpSettings", "wsSettings", "httpupgradeSettings", "xdnsResolvers", "xdnsResolverList")
-	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
-		stream["sockopt"] = namedAs(sockopt, "dialerProxy", "domainStrategy", "interface")
-	}
-	if mask, ok := stream["finalmask"].(map[string]any); ok {
-		stream["finalmask"] = namedAs(mask, "tcp", "udp")
+	namesAt(stream, "sockopt", "dialerProxy", "domainStrategy", "interface")
+	namesAt(stream, "realitySettings", "fingerprint")
+	namesAt(stream, "tlsSettings", "alpn")
+	namesAt(stream, "wsSettings", "host", "headers")
+	namesAt(stream, "httpupgradeSettings", "host", "headers")
+	if mask := namesAt(stream, "finalmask", "tcp", "udp"); mask != nil {
+		for _, item := range namesInList(mask, "udp", "type", "settings") {
+			if m, ok := item.(map[string]any); ok && m["type"] == "xdns" {
+				namesAt(m, "settings", "domain", "domains", "resolver", "resolvers")
+			}
+		}
 	}
 	leg := func(at map[string]any) map[string]any {
-		at = namedAs(at, "host", "headers", "extra", "downloadSettings")
+		at = namedAs(at, "host", "headers", "extra", "downloadSettings", "sessionPlacement", "sessionKey", "sessionIDPlacement", "sessionIDKey",
+			"noGRPCHeader", "noSSEHeader", "xPaddingObfsMode")
 		if down, ok := at["downloadSettings"].(map[string]any); ok {
 			at["downloadSettings"] = xrayStreamNames(down)
 		}

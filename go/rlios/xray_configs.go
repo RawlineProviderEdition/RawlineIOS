@@ -129,6 +129,7 @@ func xrayDialing(items []any) (list []any) {
 	found := false
 	for _, item := range items {
 		obj, _ := item.(map[string]any)
+		obj = xrayNames(obj)
 		if _, whole := obj["outbounds"].([]any); whole || obj["type"] != nil || str(obj["protocol"]) == "" || strings.EqualFold(str(obj["protocol"]), "fedarisha") {
 			continue
 		}

@@ -175,7 +175,7 @@ func TestAdminMonitorCloses(t *testing.T) {
 		m.Close()
 		select {
 		case out := <-answer:
-			if !strings.Contains(out, `"error"`) || strings.Contains(out, "refused") || time.Since(closed) > 5*time.Second {
+			if !strings.Contains(out, `"closed":true`) || strings.Contains(out, "refused") || time.Since(closed) > 5*time.Second {
 				t.Error(s["kind"], time.Since(closed), out)
 			}
 		case <-time.After(5 * time.Second):

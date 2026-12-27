@@ -142,7 +142,7 @@ struct MRTTMonitoringView: View {
                 logError = nil
             } else if answer["old"] != nil {
                 old = true
-            } else if self.monitor === monitor || answer["refused"] != nil { // else the screen was left meanwhile
+            } else if answer["closed"] == nil { // else the screen was left meanwhile
                 logError = answer["error"] as? String
                 if answer["refused"] != nil { error = logError; logError = nil; refused = true }
             }
