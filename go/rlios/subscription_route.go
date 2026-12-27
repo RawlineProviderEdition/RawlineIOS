@@ -177,7 +177,7 @@ func ParseProviderRoute(value string) (*ProviderRoute, error) {
 		return nil, errors.New("the routing profile is not a JSON object")
 	}
 	known := false
-	for _, k := range []string{"Name", "GlobalProxy", "DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp"} {
+	for _, k := range []string{"Name", "GlobalProxy", "DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp", "RouteOrder", "Geoipurl", "Geositeurl", "DomainStrategy", "RemoteDNSType", "RemoteDNSIP", "DNSDomain", "FakeDNS", "UseChunkFiles", "id", "isDefault"} {
 		if _, ok := happValue(obj, k); ok {
 			known = true
 		}
@@ -200,7 +200,7 @@ func ParseProviderRoute(value string) (*ProviderRoute, error) {
 	}
 	for key, to := range map[string]*string{"Geoipurl": &route.GeoIPURL, "Geositeurl": &route.GeoSiteURL} {
 		v, _ := happValue(obj, key)
-		if u, err := url.Parse(strings.TrimSpace(str(v))); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+		if u, err := ValidateRemoteHTTPSURL(str(v)); err == nil {
 			*to = u.String()
 		}
 	}

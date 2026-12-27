@@ -60,13 +60,21 @@ func FetchProviderGeo(routeJSON string) error {
 	for link, lists := range need {
 		if err := fetchGeoLists(link, lists); err != nil {
 			failed = append(failed, err)
+			continue
+		}
+		if err := os.Rename(staged, target); err != nil {
+			_ = os.Remove(staged)
+			failed = append(failed, err)
 		}
 	}
 	return errors.Join(failed...)
 }
 
 func fetchGeoLists(link string, lists map[string]string) error {
-	client := &http.Client{Timeout: 3 * time.Minute}
+	if _, err := ValidateRemoteHTTPSURL(link); err != nil {
+		return fmt.Errorf("geo: %w", err)
+	}
+	client := safeHTTPSClient(3*time.Minute, false)
 	response, err := client.Get(link)
 	if err != nil {
 		return err
@@ -96,7 +104,9 @@ func fetchGeoLists(link string, lists map[string]string) error {
 	var failed []error
 	for tag, target := range lists {
 		kind, category, _ := strings.Cut(tag, "-")
-		if err := providergeo.Convert(file.Name(), target, kind, category); err != nil {
+		staged := target + ".tmp"
+		if err := providergeo.Convert(file.Name(), staged, kind, category); err != nil {
+			_ = os.Remove(staged)
 			// A category the provider's file does not have matches nothing; without a file of its own the whole
 			// download would run again at every connection.
 			if info, missing := os.Stat(target); missing != nil || info.Size() == 0 {

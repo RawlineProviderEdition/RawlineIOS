@@ -288,9 +288,48 @@ final class ProfileStore: ObservableObject {
             if let error { throw error }
             let infoJSON = RliosSubscriptionMetadata(headerJSON, text)
             let info = try? JSONDecoder().decode(SubscriptionInfo.self, from: Data(infoJSON.utf8))
-            let routing = headers.first { $0.key.caseInsensitiveCompare("routing") == .orderedSame }?.value ?? ""
-            var routeError: NSError?
-            let route = RliosParseProviderRouteJSON(routing, text, &routeError)
+            let hideURL = ManagedSubscriptionPolicy.parseHideURLHeader(headers) || info?.hideURL == true
+            let wasManaged = sub.isManaged
+            let willBeManaged = wasManaged || hideURL
+            let timeout = sub.timeoutSeconds ?? settings.subscriptionTimeout
+            let effectiveUA = sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent
+            let routeEnvelopeJSON = await Task.detached {
+                RliosResolveSubscriptionRoute(headerJSON, text, effectiveUA, Int32(timeout), willBeManaged)
+            }.value
+            let routeEnvelope = (try? JSONSerialization.jsonObject(with: Data(routeEnvelopeJSON.utf8))) as? [String: Any]
+            let routeStatus = routeEnvelope?["status"] as? String ?? "none"
+            let routeProvider = routeEnvelope?["provider"] as? String ?? ""
+            let routeFailure = routeEnvelope?["error"] as? String
+            var resolvedRoute = ""
+            if routeStatus == "route", let routeObj = routeEnvelope?["route"],
+               let routeData = try? JSONSerialization.data(withJSONObject: routeObj) {
+                resolvedRoute = String(decoding: routeData, as: UTF8.self)
+            }
+            var route = resolvedRoute
+            var effectiveRouteProvider = routeProvider
+            var policyState = ManagedPolicyState.none.rawValue
+            if willBeManaged {
+                if !resolvedRoute.isEmpty {
+                    policyState = ManagedPolicyState.valid.rawValue
+                } else if let existingRoute = sub.route, !existingRoute.isEmpty {
+                    // Retain last-known-good provider routing when refresh fails or omits routing.
+                    route = existingRoute
+                    effectiveRouteProvider = sub.routingProvider ?? (routeProvider.isEmpty ? "Provider" : routeProvider)
+                    policyState = ManagedPolicyState.valid.rawValue
+                } else {
+                    // Fail closed if required initial routing for a managed subscription is missing or invalid.
+                    let reason = routeFailure ?? "Provider routing policy is missing or invalid for managed subscription"
+                    if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
+                        ManagedSubscriptionPolicy.applyHideURLHeader(to: &db.subscriptions[i], hideURLEnabled: hideURL)
+                        db.subscriptions[i].policyState = ManagedPolicyState.invalid.rawValue
+                        db.subscriptions[i].lastError = ManagedSubscriptionPolicy.sanitizeErrorMessage(reason, managedURL: sub.url)
+                        persist()
+                    }
+                    throw NSError(domain: "Rawline", code: 403, userInfo: [
+                        NSLocalizedDescriptionKey: ManagedSubscriptionPolicy.sanitizeErrorMessage(reason, managedURL: sub.url)
+                    ])
+                }
+            }
             // Its servers so far: a certificate check the user keeps on stays on.
             let before = db.profiles.filter { $0.group == sub.id.uuidString }.map(\.json).joined(separator: ",")
             RliosSetSplitBalancers(settings.splitBalancers)
@@ -385,6 +424,18 @@ final class ProfileStore: ObservableObject {
                 db.subscriptions[i].info = info
                 db.subscriptions[i].lastError = nil
                 db.subscriptions[i].route = route.isEmpty ? nil : route
+                if !effectiveRouteProvider.isEmpty {
+                    db.subscriptions[i].routingProvider = effectiveRouteProvider
+                }
+                if ManagedSubscriptionPolicy.applyHideURLHeader(to: &db.subscriptions[i], hideURLEnabled: hideURL) {
+                    let providerName = db.subscriptions[i].routingProvider ?? "Provider"
+                    db.subscriptions[i].policyState = policyState
+                    db.subscriptions[i].policyHash = ManagedSubscriptionPolicy.policyDigest(
+                        routingProvider: providerName,
+                        providerRouting: route
+                    )
+                    db.subscriptions[i].policyUpdatedAt = Int64(Date().timeIntervalSince1970)
+                }
                 if let title = info?.title, !title.isEmpty, [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host].contains(db.subscriptions[i].name) {
                     db.subscriptions[i].name = title
                 }
@@ -407,11 +458,14 @@ final class ProfileStore: ObservableObject {
         } catch {
             // A load the system broke off (the view that started it went away) is no failure of the subscription.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            let safeError = sub.isManaged
+                ? ManagedSubscriptionPolicy.sanitizeErrorMessage(error.localizedDescription, managedURL: sub.url)
+                : error.localizedDescription
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
-                db.subscriptions[i].lastError = error.localizedDescription
+                db.subscriptions[i].lastError = safeError
                 persist()
             }
-            message = "\(sub.name): \(error.localizedDescription)"
+            message = "\(sub.name): \(safeError)"
         }
     }
 
