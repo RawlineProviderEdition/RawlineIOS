@@ -23,7 +23,7 @@ struct SubscriptionView: View {
         Form {
             Section {
                 TextField("Название", text: $sub.name)
-                if sub.hidden == true {
+                if !SubscriptionAccessPolicy.canViewSubscriptionURL(sub) {
                     LabeledContent("URL", value: "скрыт провайдером")
                 } else {
                     TextField("URL", text: $url, axis: .vertical)
@@ -132,7 +132,7 @@ struct SubscriptionView: View {
     }
 
     private func save() {
-        if sub.hidden != true {
+        if SubscriptionAccessPolicy.canEditSubscriptionURL(sub) {
             let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
             if let u = URL(string: trimmed), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil {
                 sub.url = trimmed
@@ -160,7 +160,8 @@ struct SubscriptionView: View {
         keep(\.name); keep(\.url); keep(\.sortRule); keep(\.include); keep(\.exclude); keep(\.ignoreFilters); keep(\.countries)
         keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds); keep(\.userAgent)
         keep(\.updateMinutes); keep(\.allowInsecureRequests); keep(\.autoUpdate); keep(\.useRoute)
-        let rerouted = next.route != nil && (sub.useRoute != false) != (before.useRoute != false)
+        ManagedSubscriptionPolicy.preserveProviderPolicy(from: before, to: &next)
+        let rerouted = next.route != nil && (next.useRoute != false) != (before.useRoute != false)
         store.updateSubscription(next)
         read = sub
         if rerouted, store.selected?.group == next.id.uuidString { vpn.reload(store) }

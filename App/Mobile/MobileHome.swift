@@ -659,14 +659,17 @@ struct MobileHomeView: View {
             }
             ForEach(list) { profile in
                 let pin = pins.contains(profile.id.uuidString)
+                let profileSub = SubscriptionAccessPolicy.subscription(for: profile, in: store.db.subscriptions)
+                let managedProfile = SubscriptionAccessPolicy.isManaged(profileSub)
                 // RawlineMobile's server swipe: (automatic selection's state,) tests, IP and services, share; pin and delete.
                 SwipeRow(id: profile.id, open: $openSwipe, leading: (profile.type == "urltest" ? [
                     SwipeAction(symbol: "chart.xyaxis.line", color: Color(red: 105 / 255, green: 93 / 255, blue: 176 / 255)) { go(.autoSelect) },
                 ] : []) + [
                     SwipeAction(symbol: "rl.test", color: Color(red: 36 / 255, green: 171 / 255, blue: 85 / 255)) { store.test(profile) },
                     SwipeAction(symbol: "globe", color: Color(red: 78 / 255, green: 110 / 255, blue: 171 / 255)) { store.ipTest(profile) },
+                ] + (managedProfile ? [] : [
                     SwipeAction.sharing(symbol: "arrowshape.turn.up.right", color: Color(red: 60 / 255, green: 132 / 255, blue: 190 / 255), choices: { shareChoices(profile) }),
-                ], trailing: [
+                ]), trailing: [
                     SwipeAction(symbol: pin ? "pin.slash" : "pin", color: Color(red: 201 / 255, green: 140 / 255, blue: 40 / 255)) {
                         // Once the row has closed: it then moves to its new place whole, its mark with it.
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } }
@@ -678,8 +681,11 @@ struct MobileHomeView: View {
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == store.selected?.id, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
-                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && (routeUsesWarp || warpForAll))) {
-                        editing = EditorTarget(profile: profile)
+                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && (routeUsesWarp || warpForAll)),
+                              canEdit: SubscriptionAccessPolicy.canEditServerConfig(profileSub)) {
+                        if SubscriptionAccessPolicy.canEditServerConfig(profileSub) {
+                            editing = EditorTarget(profile: profile)
+                        }
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
                     .accessibilityAction(named: Text("Меню")) { menuProfile = profile }
@@ -692,6 +698,9 @@ struct MobileHomeView: View {
 
     /// RawlineMobile's shareProfile: the link, its QR code and the JSON, in the swipe's place.
     private func shareChoices(_ profile: StoredProfile) -> [SwipeAction] {
+        guard SubscriptionAccessPolicy.canCopyOrShareServer(SubscriptionAccessPolicy.subscription(for: profile, in: store.db.subscriptions)) else {
+            return []
+        }
         var list: [SwipeAction] = []
         if let link = profile.shareLink {
             list.append(.choice("URL", "link") { copy(link) })
@@ -714,19 +723,23 @@ struct MobileHomeView: View {
     }
 
     @ViewBuilder private func profileMenu(_ profile: StoredProfile) -> some View {
-        Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.type == "chain")
+        let profileSub = SubscriptionAccessPolicy.subscription(for: profile, in: store.db.subscriptions)
+        let managed = SubscriptionAccessPolicy.isManaged(profileSub)
+        if SubscriptionAccessPolicy.canEditServerConfig(profileSub) {
+            Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.type == "chain")
+        }
         Button { leave { store.ipTest(profile) } } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
         Button { leave { store.test(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
-        if WarpProfiles.isWarp(profile) {
+        if !managed, WarpProfiles.isWarp(profile) {
             Button { leave { tool = .warp(profile) } } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }
         }
-        if RliosCanFindResolvers(profile.json) {
+        if !managed, RliosCanFindResolvers(profile.json) {
             Button { leave { tool = .resolvers(profile) } } label: { Label("Найти резолверы", systemImage: "magnifyingglass") }
         }
-        if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
+        if !managed, ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
             Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
         }
-        if let link = profile.shareLink {
+        if SubscriptionAccessPolicy.canCopyOrShareServer(profileSub), let link = profile.shareLink {
             Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
@@ -736,10 +749,11 @@ struct MobileHomeView: View {
         Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")
         }
-        if !store.db.subscriptions.isEmpty {
+        let moveTargets = store.db.subscriptions.filter { $0.id.uuidString != profile.group && !$0.isManaged }
+        if !managed, (profile.group != nil || !moveTargets.isEmpty) {
             Menu {
                 if profile.group != nil { Button("Список серверов") { leave { store.move(profile, to: "") } } }
-                ForEach(store.db.subscriptions.filter { $0.id.uuidString != profile.group }) { sub in
+                ForEach(moveTargets) { sub in
                     Button { leave { store.move(profile, to: sub.id.uuidString) } } label: { Text(verbatim: sub.name) }
                 }
             } label: { Label("Переместить в группу", systemImage: "folder") }
@@ -861,6 +875,7 @@ struct ServerRow: View {
     var testRun = 0
     /// Its traffic leaves through WARP.
     var warp = false
+    var canEdit = true
     let edit: () -> Void
 
     var body: some View {
@@ -882,7 +897,7 @@ struct ServerRow: View {
                 .frame(width: pinned ? 16 : 0).opacity(pinned ? 1 : 0).clipped()
                 .accessibilityHidden(!pinned).accessibilityLabel("Закреплён")
             latencyView.frame(minWidth: 52).padding(.leading, 4)
-            if !profile.isGroup {
+            if !profile.isGroup && canEdit {
                 Button(action: edit) {
                     Image(systemName: "chevron.right").font(.system(size: 18)).foregroundStyle(palette.text.opacity(0.8))
                         .frame(width: 40, height: 44)
@@ -1192,6 +1207,7 @@ enum SubscriptionSwipe {
     static let deleteColor = Color(red: 220 / 255, green: 66 / 255, blue: 61 / 255)
 
     static func share(_ sub: Subscription, store: ProfileStore, qr: @escaping (QRLink) -> Void) -> [SwipeAction] {
+        guard SubscriptionAccessPolicy.canExportServerConfig(sub) else { return [] }
         func copy(_ value: String) {
             UIPasteboard.general.string = value
             store.message = String(localized: "Скопировано в буфер обмена")
@@ -1208,7 +1224,8 @@ enum SubscriptionSwipe {
     }
 
     static func leading(_ sub: Subscription, store: ProfileStore, qr: @escaping (QRLink) -> Void) -> [SwipeAction] {
-        [SwipeAction.sharing(symbol: "doc.on.doc", color: shareColor, choices: { share(sub, store: store, qr: qr) })]
+        guard SubscriptionAccessPolicy.canExportServerConfig(sub) else { return [] }
+        return [SwipeAction.sharing(symbol: "doc.on.doc", color: shareColor, choices: { share(sub, store: store, qr: qr) })]
     }
 
     static func trailing(_ sub: Subscription, store: ProfileStore, removed: @escaping () -> Void = {}) -> [SwipeAction] {

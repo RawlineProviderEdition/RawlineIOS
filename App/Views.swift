@@ -115,13 +115,15 @@ struct LogView: View {
             .mobileThemed()
         }
         .sheet(isPresented: $hiding) {
+            let forced = SubscriptionAccessPolicy.shouldForceLogRedaction(subscriptions: store.db.subscriptions)
             SwitchSheet(title: Text("Скрывать в журнале")) {
-                Toggle("Личные данные", isOn: $redact)
-                Toggle("Адреса назначения", isOn: Binding(get: { redact && hideDestinations }, set: {
+                Toggle("Личные данные", isOn: forced ? .constant(true) : $redact)
+                    .disabled(forced)
+                Toggle("Адреса назначения", isOn: Binding(get: { (forced || redact) && hideDestinations }, set: {
                     hideDestinations = $0
                     LogView.hideDestinationsDefault = $0
                 }))
-                .disabled(!redact)
+                .disabled(!(forced || redact))
             }
             .mobileThemed()
         }
@@ -184,8 +186,11 @@ struct LogView: View {
 
     private func exportText() -> String {
         let log = (try? String(contentsOf: AppGroup.tunnelLogFile, encoding: .utf8)) ?? ""
-        return redact ? Diagnostics.mask(log, destinations: hideDestinations)
-            : log.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+        let forced = SubscriptionAccessPolicy.shouldForceLogRedaction(subscriptions: store.db.subscriptions)
+        if forced || redact {
+            return Diagnostics.mask(log, destinations: hideDestinations, managedSubscriptions: store.db.subscriptions)
+        }
+        return log.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
     }
 
     private func share() {
@@ -214,8 +219,31 @@ struct LogSearchSheet: View {
     @State var problems: Bool
     let apply: (String, Bool, Bool) -> Void
 
+    private var isManagedProfile: Bool {
+        guard let original else { return false }
+        return !SubscriptionAccessPolicy.canEditServerConfig(
+            SubscriptionAccessPolicy.subscription(for: original, in: store.db.subscriptions)
+        )
+    }
+
     var body: some View {
         NavigationStack {
+            if isManagedProfile {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.shield").font(.system(size: 36)).foregroundStyle(palette.muted)
+                    Text("Управляется провайдером").font(.geologica(17, .bold))
+                    Text("Просмотр и редактирование конфигурации серверов этой подписки запрещены политикой провайдера.")
+                        .font(.geologica(14)).foregroundStyle(palette.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("Конфигурация профиля")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                    }
+                }
+            } else {
             Form {
                 TextField("Что найти", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -380,6 +408,7 @@ struct ProfileEditorView: View {
             }
             .interactiveDismissDisabled(dirty)
             .onAppear(perform: load)
+            }
         }
     }
 
@@ -393,6 +422,7 @@ struct ProfileEditorView: View {
     }
 
     private func load() {
+        if isManagedProfile { return }
         name = original?.name ?? ""
         if let original, isAutoSelect {
             stallCheck = original.stallCheck
@@ -553,7 +583,11 @@ struct ServerQRView: View {
     var note: LocalizedStringKey = "Ссылка даёт полный доступ к серверу: показывайте код только своим устройствам."
     @Environment(\.dismiss) private var dismiss
 
-    init(profile: StoredProfile) { title = profile.name; link = profile.shareLink }
+    init(profile: StoredProfile) {
+        title = profile.name
+        let managed = SubscriptionAccessPolicy.isManaged(profile, in: ProfileDatabase.load().subscriptions)
+        link = managed ? nil : profile.shareLink
+    }
     init(title: String, link: String) { self.title = title; self.link = link }
     init(title: String, link: String, note: LocalizedStringKey) { self.title = title; self.link = link; self.note = note }
 

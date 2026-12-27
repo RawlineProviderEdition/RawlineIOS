@@ -120,6 +120,12 @@ final class ProfileStore: ObservableObject {
     /// Puts a server into another group ("" is the server list). In a subscription it counts as made here, so the
     /// subscription's update leaves it alone.
     func move(_ profile: StoredProfile, to group: String) {
+        let sourceSub = SubscriptionAccessPolicy.subscription(for: profile, in: db.subscriptions)
+        let targetSub = group.isEmpty ? nil : db.subscriptions.first { $0.id.uuidString == group }
+        guard SubscriptionAccessPolicy.canMoveProfileBetweenGroups(source: sourceSub, target: targetSub) else {
+            message = String(localized: "Управляется провайдером: перемещение запрещено")
+            return
+        }
         guard let i = db.profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         db.profiles[i].group = group.isEmpty ? nil : group
         db.profiles[i].local = group.isEmpty ? nil : true
@@ -196,6 +202,12 @@ final class ProfileStore: ObservableObject {
     /// the subscription. The provider's own version comes back with the next update, as in the other Rawline apps; a
     /// server to keep as edited is moved to another group.
     func saveEdited(profileJSON: String, replacing old: StoredProfile?, group: String? = nil, local: Bool? = nil) throws {
+        if let old, !SubscriptionAccessPolicy.canEditServerConfig(SubscriptionAccessPolicy.subscription(for: old, in: db.subscriptions)) {
+            throw NSError(domain: "Rawline", code: 403, userInfo: [NSLocalizedDescriptionKey: "Управляется провайдером: изменение сервера запрещено"])
+        }
+        if let group, let target = db.subscriptions.first(where: { $0.id.uuidString == group }), target.isManaged {
+            throw NSError(domain: "Rawline", code: 403, userInfo: [NSLocalizedDescriptionKey: "Управляется провайдером: добавление сервера в управляемую подписку запрещено"])
+        }
         var error: NSError?
         let config = RliosBuildConfigJSON(profileJSON, settings.json, &error)
         if let error { throw error }

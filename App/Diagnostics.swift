@@ -9,8 +9,9 @@ enum Diagnostics {
     static func export() -> URL? {
         let log = (try? String(contentsOf: AppGroup.tunnelLogFile, encoding: .utf8)) ?? ""
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-ios-diagnostics.txt")
+        let db = ProfileDatabase.load()
         do {
-            try report(log: mask(String(log.suffix(400_000)))).write(to: url, atomically: true, encoding: .utf8)
+            try report(log: mask(String(log.suffix(400_000)), managedSubscriptions: db.subscriptions)).write(to: url, atomically: true, encoding: .utf8)
             return url
         } catch {
             return nil
@@ -52,17 +53,28 @@ enum Diagnostics {
         if !pingErrors.isEmpty {
             lines.append("")
             lines.append("--- ping errors ---")
-            lines.append(mask(pingErrors.joined(separator: "\n")))
+            lines.append(mask(pingErrors.joined(separator: "\n"), managedSubscriptions: db.subscriptions))
         }
         lines.append("")
         lines.append("--- tunnel log ---")
-        lines.append(log)
+        let safeLog = SubscriptionAccessPolicy.shouldForceLogRedaction(subscriptions: db.subscriptions)
+            ? mask(log, managedSubscriptions: db.subscriptions)
+            : log
+        lines.append(safeLog)
         return lines.joined(separator: "\n")
     }
 
     /// Hides IP addresses (but keeps loopback), share links and long base64 or hex keys.
-    static func mask(_ text: String, destinations: Bool = false) -> String {
+    static func mask(_ text: String, destinations: Bool = false, managedSubscriptions: [Subscription] = []) -> String {
         var out = text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+        for sub in managedSubscriptions where sub.isManaged {
+            if !sub.url.isEmpty {
+                out = out.replacingOccurrences(of: sub.url, with: "[redacted]")
+                if let host = URL(string: sub.url)?.host, !host.isEmpty {
+                    out = out.replacingOccurrences(of: host, with: "[redacted-host]")
+                }
+            }
+        }
         var rules: [(String, String)] = [
             (#"[a-zA-Z][a-zA-Z0-9+.-]{1,15}://[^\s"']+"#, "[link]"),
             (#"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b"#, "[ip]"),
