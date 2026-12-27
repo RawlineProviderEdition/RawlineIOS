@@ -11,6 +11,8 @@ struct MRTTMonitoringView: View {
     @State private var error: String?
     /// A server before 2.7: there is nothing to ask it for.
     @State private var old = false
+    /// The server refused the login or the token: nothing is asked again until "Обновить" or a new visit.
+    @State private var refused = false
     @State private var log: [String]?
     @State private var logError: String?
     @State private var logBusy = false
@@ -20,16 +22,21 @@ struct MRTTMonitoringView: View {
             if old {
                 Section { Text("Мониторинг есть на сервере MRTT 2.7 и новее. Обновите сервер.") }
             } else {
-                if let error { Section { Text(verbatim: error).font(.footnote).foregroundStyle(palette.bad).textSelection(.enabled) } }
+                if let error {
+                    Section {
+                        Text(verbatim: error).font(.footnote).foregroundStyle(palette.bad).textSelection(.enabled)
+                        if refused { Button("Обновить") { self.error = nil; refused = false } }
+                    }
+                }
                 if let state { figures(state) }
                 if state != nil { logSection }
             }
         }
         .mobileForm()
-        .navigationTitle("Мониторинг сервера")
+        .navigationTitle("Мониторинг и журнал")
         .overlay { if state == nil, error == nil, !old { MobileSpinner(size: 28) } }
         // Off the screen or in the background the task is cancelled, and the connection closed with it.
-        .task(id: phase == .background) { if phase != .background { await poll() } }
+        .task(id: phase == .background || refused) { if phase != .background, !refused { await poll() } }
     }
 
     private func poll() async {
@@ -39,10 +46,12 @@ struct MRTTMonitoringView: View {
             if self.monitor === monitor { self.monitor = nil }
             Task.detached { monitor.close() }
         }
-        // A server that does not answer, or refuses the password, is asked less and less often.
+        // A server that does not answer is asked less and less often.
         var pause = 3
         while !Task.isCancelled {
             let answer = await Self.ask { monitor.state() }
+            // Kept even when the screen has just gone to the background: coming back must not log in again.
+            if answer["refused"] != nil { error = answer["error"] as? String; refused = true; return }
             if Task.isCancelled { return }
             if answer["old"] != nil { old = true; return }
             if let text = answer["error"] as? String {
@@ -130,6 +139,7 @@ struct MRTTMonitoringView: View {
                 old = true
             } else {
                 logError = answer["error"] as? String
+                if answer["refused"] != nil { error = logError; logError = nil; refused = true }
             }
             logBusy = false
         }

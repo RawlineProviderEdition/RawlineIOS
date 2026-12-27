@@ -2931,16 +2931,6 @@
         }
       }
     },
-    "Мониторинг сервера": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server monitoring"
-          }
-        }
-      }
-    },
     "Процессор": {
       "localizations": {
         "en": {
@@ -3237,6 +3227,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ Mbit/s"
+          }
+        }
+      }
+    },
+    "Мониторинг и журнал": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring and log"
+          }
+        }
+      }
+    },
+    "Обновить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
           }
         }
       }

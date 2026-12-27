@@ -3,6 +3,8 @@ package rlios
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
@@ -26,7 +28,8 @@ const adminRatesSpan = 55 * time.Second
 func NewAdminMonitor(serverJSON string) *AdminMonitor { return &AdminMonitor{server: serverJSON} }
 
 // State is the server's /admin/monitoring as JSON, with "rates" false while its speeds and processor load are not
-// counted yet. {"old":true} is a server before 2.7, {"error":"..."} a request that failed.
+// counted yet. {"old":true} is a server before 2.7, {"error":"..."} a request that failed; with "refused" the server
+// was there and said no, and asking it again only adds failed logins for fail2ban to count.
 func (m *AdminMonitor) State() string {
 	out := m.get("/admin/monitoring")
 	if out["error"] == nil && out["old"] == nil {
@@ -40,10 +43,22 @@ func (m *AdminMonitor) State() string {
 	return string(b)
 }
 
-// Log is the server's last log lines, {"lines":[...]} with the oldest first, or as State. They name clients'
-// addresses: nothing here goes to the app's own log.
+// Log is the server's last log lines, {"lines":[...]} with the oldest first and without this server's passwords and
+// keys, or as State. They name clients' addresses: nothing here goes to the app's own log.
 func (m *AdminMonitor) Log() string {
-	b, _ := json.Marshal(m.get("/admin/log"))
+	out := m.get("/admin/log")
+	if rows, ok := out["lines"].([]any); ok {
+		s, _ := parseDeployServer(m.server)
+		r := &deployRun{s: s}
+		lines := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if line, ok := row.(string); ok {
+				lines = append(lines, r.redact(line))
+			}
+		}
+		out = map[string]any{"lines": lines}
+	}
+	b, _ := json.Marshal(out)
 	return string(b)
 }
 
@@ -61,7 +76,7 @@ func (m *AdminMonitor) Close() {
 func (m *AdminMonitor) get(path string) map[string]any {
 	c, err := m.connected()
 	if err != nil {
-		return map[string]any{"error": err.Error()}
+		return monitorError(err, !lostNetwork(err))
 	}
 	resp, err := c.send(path, nil)
 	if err != nil {
@@ -70,7 +85,7 @@ func (m *AdminMonitor) get(path string) map[string]any {
 		if errors.As(err, &where) {
 			err = where.Err
 		}
-		return map[string]any{"error": err.Error()}
+		return monitorError(err, errors.Is(err, errAdminPin))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
@@ -78,9 +93,24 @@ func (m *AdminMonitor) get(path string) map[string]any {
 	}
 	out, err := adminAnswer(resp)
 	if err != nil {
-		return map[string]any{"error": err.Error()}
+		return monitorError(err, resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden)
 	}
 	return out
+}
+
+func monitorError(err error, refused bool) map[string]any {
+	out := map[string]any{"error": err.Error()}
+	if refused {
+		out["refused"] = true
+	}
+	return out
+}
+
+// lostNetwork is a connection that failed on the way. Everything else is an answer: a password or a key that was
+// not accepted, another host key, settings that cannot be used.
+func lostNetwork(err error) bool {
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (m *AdminMonitor) connected() (*adminClient, error) {

@@ -61,6 +61,8 @@ type adminClient struct {
 	closer func()
 }
 
+var errAdminPin = errors.New("сертификат сервера не совпадает с сохранённым")
+
 func newAdminClient(serverJSON string) (*adminClient, error) {
 	s, err := parseDeployServer(serverJSON)
 	if err != nil {
@@ -89,7 +91,7 @@ func newAdminClient(serverJSON string) (*adminClient, error) {
 			}
 			sum := sha256.Sum256(raw[0])
 			if subtle.ConstantTimeCompare(sum[:], expected) != 1 {
-				return errors.New("сертификат сервера не совпадает с сохранённым")
+				return errAdminPin
 			}
 			return nil
 		},
