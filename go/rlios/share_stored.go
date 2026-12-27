@@ -10,12 +10,6 @@ import (
 	"strings"
 )
 
-// ownLinkTypes are the types whose JSON is another app's own storage: here they come by their usual links.
-var ownLinkTypes = map[string]string{
-	"qwdtt": "qWDTT", "wdttplus": "WDTT Plus", "csqtt": "CSQTT", "mrtt": "MRTT", "freeturn": "FreeTurn", "aivpn": "AIVPN",
-	"openflux": "OpenFlux", "openfluxkey": "OpenFlux", "cottendns": "CottenDNS", "slipstream": "Slipstream", "soar": "Soar", "sstp": "SSTP",
-}
-
 var transportKeys = map[string][]string{
 	"http":        {"type", "host", "path", "method", "headers", "idle_timeout", "ping_timeout"},
 	"ws":          {"type", "path", "headers", "max_early_data", "early_data_header_name"},
@@ -382,9 +376,8 @@ func toStored(in map[string]any) map[string]any {
 
 // wdttPlusFromStored reads WDTT Plus's settings as Rawline stores them, by way of its link; the device id is left out.
 func wdttPlusFromStored(obj map[string]any) (Profile, error) {
-	hashes, _ := textLines(obj["hashes"])
-	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {strings.Join(hashes, ",")},
-		"name": {str(obj["tag"])}}
+	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {storedHashes(obj)},
+		"name": {storedName(obj)}, "dtls": {"56000"}, "wg": {"56001"}, "local": {"9000"}}
 	for param, key := range map[string]string{"dtls": "server_port", "wg": "wg_port", "local": "local_port", "max_workers": "max_workers", "workers": "workers"} {
 		if n := int(num(obj[key])); n > 0 {
 			q.Set(param, strconv.Itoa(n))
@@ -409,8 +402,4 @@ func wdttPlusFromStored(obj map[string]any) (Profile, error) {
 	}
 	p.Supported = carrierLinked(p.Type)
 	return p, nil
-}
-
-func errOwnLink(typ string) error {
-	return fmt.Errorf("%s: скопируйте обычную ссылку этого сервера", ownLinkTypes[typ])
 }

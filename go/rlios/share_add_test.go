@@ -140,7 +140,7 @@ func TestAddLinkOfStoredProfile(t *testing.T) {
 			t.Errorf("%s:\n%v\nwant %v", c.in, got, want)
 		}
 	}
-	if _, err := ParseText(addText(`{"type":"mrtt","tag":"a","server":"h"}`)); err == nil || !strings.Contains(err.Error(), "MRTT: скопируйте") {
+	if _, err := ParseText(addText(`{"type":"mrtt","tag":"a","server":"h"}`)); err == nil || !strings.Contains(err.Error(), "bad host, port or password") {
 		t.Error(err)
 	}
 	// A Phobos SOCKS server goes out as Rawline stores it, and comes back.

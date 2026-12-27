@@ -1302,7 +1302,7 @@ func parseJSON(text string) ([]Profile, error) {
 	items = slices.Clone(items)
 	for i, item := range items {
 		obj, ok := item.(map[string]any)
-		if _, own := obj["supported"].(bool); !ok || own {
+		if _, own := obj["supported"].(bool); !ok || own || isStoredRelay(obj) {
 			continue
 		}
 		obj, assumed := assumedInsecure(obj)
@@ -1409,18 +1409,15 @@ func parseJSON(text string) ([]Profile, error) {
 			profiles = append(profiles, p)
 			continue
 		}
-		if typ == "wdttplus" && obj["legacy"] != true {
-			p, err := wdttPlusFromStored(obj)
+		if p, ours, err := storedRelay(obj); ours {
 			if err != nil {
-				return nil, err
+				unread = err
+				continue
 			}
 			profiles = append(profiles, p)
 			continue
 		}
 		if !proxyTypes[typ] {
-			if ownLinkTypes[typ] != "" {
-				unread = errOwnLink(typ)
-			}
 			continue
 		}
 		profiles = append(profiles, throughFront(server(obj), singBoxDetour(obj), func(tag string) (frontHop, bool) {

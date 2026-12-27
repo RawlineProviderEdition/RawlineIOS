@@ -174,6 +174,7 @@ struct HomeDiagnostics: View {
     var body: some View {
         if let error = vpn.lastError {
             Text(error).font(.geologica(13)).foregroundStyle(palette.bad).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 24).padding(.top, 12)
         }
         ForEach(live.transports.filter { !$0.error.isEmpty }, id: \.self) { state in

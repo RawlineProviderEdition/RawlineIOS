@@ -425,7 +425,8 @@ struct MobileHomeView: View {
                         Text(updated.formatted(date: .numeric, time: .shortened)).font(.geologica(13)).foregroundStyle(palette.muted)
                     }
                     if let error = subscription?.lastError {
-                        Text(error).font(.geologica(12)).foregroundStyle(palette.bad).lineLimit(2)
+                        Text(error).font(.geologica(12)).foregroundStyle(palette.bad)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.leading, 18)
