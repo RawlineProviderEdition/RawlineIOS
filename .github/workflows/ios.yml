@@ -165,10 +165,12 @@ jobs:
   rust:
     name: Rust transport ${{ matrix.lib }}
     if: github.repository == 'RawlineProviderEdition/RawlineIOS'
+    needs: [aivpn]
     runs-on: ${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - { lib: csqtt, framework: RlCsqtt }
