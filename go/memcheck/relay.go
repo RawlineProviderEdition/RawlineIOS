@@ -14,6 +14,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -113,11 +114,9 @@ func relaySamples(dir string, port int) []sample {
 	_, _ = deflate.Write(flux)
 	_ = deflate.Close()
 	store := map[string]any{"type": "s3", "bucket": "b", "endpoint": fmt.Sprintf("http://127.0.0.1:%d", port-2000), "region": "us-east-1",
-		"accessKey": "memcheck", "secretKey": "memcheck"}
-	own := map[string]any{"prefix": "u/"}
-	for k, v := range store {
-		own[k] = v
-	}
+		"accessKey": "memcheck", "secretKey": "memcheck", "prefix": "p/"} // without one its server lists "/" and finds nobody
+	own := maps.Clone(store)
+	own["prefix"] = "p/u/"
 	return []sample{
 		mrtt(9, "udp"), mrtt(100, "udp"), mrtt(9, "tcp"),
 		wdttplus(18), wdttplus(108),
@@ -141,11 +140,11 @@ func relaySamples(dir string, port int) []sample {
 			}},
 		{name: "openconnect", relay: true, turns: "ocserv", text: fmt.Sprintf(`{"endpoints":[{"type":"openconnect","tag":"o","server":"https://%s","flavor":"anyconnect",
 			"username":"u","password":"pw","tls":{"insecure":true}}]}`, peer), serve: func() {
-			conf := file("ocserv.conf", fmt.Sprintf("auth = \"plain[passwd=%s]\"\nlisten-host = %s\ntcp-port = %d\nudp-port = %d\nrun-as-user = nobody\nrun-as-group = nogroup\n"+
+			conf := file("ocserv.conf", fmt.Sprintf("auth = \"plain[passwd=%s]\"\nlisten-host = %s\ntcp-port = %d\nudp-port = %d\nrun-as-user = root\nrun-as-group = root\n"+
 				"socket-file = %s/ocserv.sock\nserver-cert = %s\nserver-key = %s\nisolate-workers = false\ndevice = vpns\nipv4-network = 10.89.0.0/24\ndns = 1.1.1.1\n"+
 				"route = default\ncisco-client-compat = true\ndtls-legacy = true\nkeepalive = 300\ndpd = 90\nmax-same-clients = 0\nrate-limit-ms = 0\nauth-timeout = 240\n",
 				filepath.Join(os.Getenv("SERVERS"), "ocserv.passwd"), outside, port, port, folder(), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")))
-			program("ocserv", "-f", "-c", conf)
+			program("ocserv", "-f", "-d", "2", "-c", conf)
 		}},
 		olcrtc("datachannel"), olcrtc("vp8channel"),
 		// OpenFlux over its own port; its other transports are documents and rooms of services that have no server to run.
