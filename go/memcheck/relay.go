@@ -81,7 +81,7 @@ func relaySamples(dir string, port int) []sample {
 			}}
 	}
 	csqtt := func(version, lib string, workers int) sample {
-		return sample{name: fmt.Sprintf("csqtt %s %d", version, workers), relay: true, turns: "csqtt", account: "vk", set: map[string]any{"workers": workers},
+		return sample{name: fmt.Sprintf("csqtt %s %d", version, workers), relay: true, turns: "csqtt", account: "teams", set: map[string]any{"workers": workers},
 			link: fmt.Sprintf("csqtt://connect?v=2&host=%s&peer=%d&password=memcheck-pw&csqtt_version=%s", outside, port, version),
 			serve: func() {
 				relayServer(port)
