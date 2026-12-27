@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 struct LogView: View {
     @EnvironmentObject private var store: ProfileStore
+    @EnvironmentObject private var vpn: VPNController
     @Environment(\.palette) private var palette
     @State private var lines: [LogTail.Line] = []
     @State private var loaded = false
@@ -103,7 +104,11 @@ struct LogView: View {
         .confirmationDialog("Очистить журнал", isPresented: $clearing, titleVisibility: .visible) {
             Button("Очистить", role: .destructive) {
                 try? Data().write(to: AppGroup.tunnelLogFile)
-                Task { lastSize = .max; await reload() }
+                Task {
+                    if !AppGroup.hasSharedContainer { await vpn.clearTunnelLog() }
+                    lastSize = .max
+                    await reload()
+                }
             }
         } message: { Text("Очистить логи текущего и предыдущего подключения?") }
         .sheet(isPresented: $choosingDetail) {
@@ -176,6 +181,9 @@ struct LogView: View {
 
     private func reload() async {
         let url = AppGroup.tunnelLogFile
+        if !AppGroup.hasSharedContainer, vpn.isActive, let remote = await vpn.tunnelLog(), !remote.isEmpty {
+            try? Data(remote.utf8).write(to: url, options: .atomic)
+        }
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.uint64Value ?? 0
         if size == lastSize, loaded { return }
         lastSize = size
@@ -195,7 +203,7 @@ struct LogView: View {
 
     private func share() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(LogView.fileName())
-        let text = Diagnostics.report(log: exportText())
+        let text = Diagnostics.report(log: exportText(), lastError: vpn.lastError)
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
             sharing = ShareTarget(url: url)

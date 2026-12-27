@@ -140,6 +140,32 @@ func runTests() throws {
     check(routeNamedSub.providerRouteDisplayName == "INCY", "providerRouteDisplayName falls back to provider name")
 
 
+    // 9. AppGroup dynamic identifier resolution for official and re-signed IPAs
+    let sampleProvision = Data("""
+    CMS-PREFIX<?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>Entitlements</key>
+        <dict>
+            <key>com.apple.security.application-groups</key>
+            <array>
+                <string>group.other.unrelated</string>
+                <string>group.com.user.rawline.sideload</string>
+                <string>group.*</string>
+            </array>
+        </dict>
+    </dict>
+    </plist>CMS-SUFFIX
+    """.utf8)
+    let parsedGroups = AppGroup.parseProvisionedAppGroups(from: sampleProvision)
+    check(parsedGroups == ["group.other.unrelated", "group.com.user.rawline.sideload"], "parses provisioned app groups and filters wildcards")
+    let orderedSideload = AppGroup.orderedCandidateIdentifiers(hostBundleID: "com.user.rawline.sideload", provisioned: parsedGroups)
+    check(orderedSideload.first == "group.com.user.rawline.sideload", "prioritizes derived re-signed group present in profile")
+    let orderedWildcard = AppGroup.orderedCandidateIdentifiers(hostBundleID: "com.custom.app", provisioned: ["group.other", "group.my.rawline"])
+    check(orderedWildcard.first == "group.my.rawline", "prioritizes rawline group over unrelated groups in multi-group profile")
+    let orderedNoProfile = AppGroup.orderedCandidateIdentifiers(hostBundleID: "com.user.rawline", provisioned: [])
+    check(orderedNoProfile == ["group.app.rawline.ios", "group.com.user.rawline"], "falls back to default then derived group without mobileprovision")
 }
 
 try runTests()

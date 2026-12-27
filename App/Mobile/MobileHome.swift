@@ -195,9 +195,9 @@ struct MobileHomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(top.moving) { homePart($0) }
+                    diagnostics
                     if headerJoined { groupHeader }
                     rows
-                    diagnostics
                     Spacer(minLength: 40)
                 }
                 .padding(.horizontal, 16)

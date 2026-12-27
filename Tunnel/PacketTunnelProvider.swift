@@ -28,9 +28,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var notifiedCaptcha = ""
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        let inlineConfig = options?["config"] as? String
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try self.start()
+                try self.start(inlineConfig: inlineConfig)
                 completionHandler(nil)
             } catch {
                 self.abandonStart()
@@ -44,6 +45,30 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     /// The core has closed what it opened: nothing may go on reporting networks to it or answer the app for it.
+    /// Copies bundled `.srs` rule lists from the host `.app` bundle when the extension has no shared App Group container.
+    private func installBundledRuleSetsIfNeeded() {
+        let files = FileManager.default
+        let hostApp = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let source = hostApp.appendingPathComponent("rule-sets", isDirectory: true)
+        guard let lists = try? files.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+            .filter({ $0.pathExtension == "srs" }), !lists.isEmpty else { return }
+        let target = AppGroup.directory("core/rule-sets")
+        let stamp = AppGroup.basePath.appendingPathComponent("rule-sets.stamp")
+        let info = Bundle.main.infoDictionary
+        let version = "\(info?["CFBundleVersion"] ?? "") \(info?["CFBundleShortVersionString"] ?? "")"
+        let fresh = (try? String(contentsOf: stamp, encoding: .utf8)) == version
+        var copied = 0
+        for list in lists {
+            let copy = target.appendingPathComponent(list.lastPathComponent)
+            if !fresh || !files.fileExists(atPath: copy.path) {
+                guard let data = try? Data(contentsOf: list),
+                      (try? data.write(to: copy, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { continue }
+            }
+            copied += 1
+        }
+        if copied == lists.count { try? version.write(to: stamp, atomically: true, encoding: .utf8) }
+    }
+
     private func abandonStart() {
         state.lock()
         let monitor = pathMonitor
@@ -53,10 +78,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         monitor?.cancel()
     }
 
-    private func start() throws {
+    private func start(inlineConfig: String?) throws {
         log.sessionStarted()
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
-        let config = try String(contentsOf: AppGroup.activeConfigFile, encoding: .utf8)
+        if !AppGroup.hasSharedContainer {
+            log.write("app group unavailable; using extension container")
+            installBundledRuleSetsIfNeeded()
+        }
+        let config: String
+        if let inline = inlineConfig, !inline.isEmpty {
+            config = inline
+            // Cache locally so subsequent iOS-initiated restarts (On-Demand / Settings switch) have the config too.
+            try? Data(inline.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else {
+            config = try String(contentsOf: AppGroup.activeConfigFile, encoding: .utf8)
+        }
         var error: NSError?
         guard let tunnel = RliosNewTunnel(TunnelHost(provider: self, log: log),
                                           AppGroup.basePath.path, AppGroup.workingPath.path, AppGroup.tempPath.path,
@@ -173,6 +209,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler?(Data(reply.utf8))
         case _ where message.hasPrefix("captcha-result:"):
             try? tunnel?.submitCaptcha(String(message.dropFirst("captcha-result:".count)))
+            completionHandler?(nil)
+        case "log":
+            completionHandler?(Data(log.recentText().utf8))
+        case "clear-log":
+            log.clear()
             completionHandler?(nil)
         default:
             completionHandler?(nil)
@@ -428,6 +469,14 @@ final class TunnelLog {
 
     func sessionEnded() {
         queue.sync { try? FileManager.default.removeItem(at: AppGroup.tunnelRunningFile) }
+    }
+
+    func recentText() -> String {
+        queue.sync { tail(of: AppGroup.tunnelLogFile) }
+    }
+
+    func clear() {
+        queue.sync { try? Data().write(to: AppGroup.tunnelLogFile) }
     }
 
     /// The last `kept` bytes of a file, from the start of a line.

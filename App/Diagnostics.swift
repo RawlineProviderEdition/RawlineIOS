@@ -26,7 +26,7 @@ enum Diagnostics {
     }
 
     /// The header of the report (versions, device, settings without secrets, kinds of servers) and the log given.
-    static func report(log: String) -> String {
+    static func report(log: String, lastError: String? = nil) -> String {
         var lines: [String] = []
         let info = Bundle.main.infoDictionary ?? [:]
         lines.append("Rawline iOS \(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -34,6 +34,7 @@ enum Diagnostics {
         lines.append("Native transports: \(RliosLinkedCarriers())")
         lines.append("Device: \(UIDevice.current.model), iOS \(UIDevice.current.systemVersion)")
         lines.append("Memory: \(ProcessInfo.processInfo.physicalMemory / 1_048_576) MB")
+        lines.append("AppGroup: \(AppGroup.hasSharedContainer ? "shared (\(AppGroup.identifier))" : "fallback (no shared container)")")
         var settings = VPNSettings.load()
         settings.apiSecret = "[hidden]"
         // The LAN proxy's login and a DNS server address with a token in its path or user part stay private.
@@ -48,6 +49,12 @@ enum Diagnostics {
         lines.append("Profiles: \(db.profiles.count) [\(kinds.joined(separator: ", "))], subscriptions: \(db.subscriptions.count)")
         if let selected = db.profiles.first(where: { $0.id == db.selected }) {
             lines.append("Selected: \(selected.type), supported \(selected.supported)" + (selected.note.map { ", \($0)" } ?? ""))
+            if let sub = SubscriptionAccessPolicy.subscription(for: selected, in: db.subscriptions) {
+                lines.append("Subscription: managed=\(sub.isManaged), route=\(sub.route != nil), policy=\(sub.policyState ?? "none")")
+            }
+        }
+        if let lastErr = lastError, !lastErr.isEmpty {
+            lines.append("Last VPN error: " + mask(lastErr, managedSubscriptions: db.subscriptions))
         }
         let pingErrors = URLTestCallback.errors()
         if !pingErrors.isEmpty {

@@ -341,7 +341,13 @@ final class VPNController: ObservableObject {
                 if killSwitch { await endTunnel() }
                 return
             }
-            try manager.connection.startVPNTunnel()
+            var startOptions: [String: NSObject]?
+            if config.utf8.count <= 2_000_000 {
+                // Deliver the built config inline over XPC as well as on disk so builds re-signed
+                // without a shared App Group container still start cleanly.
+                startOptions = ["config": config as NSString]
+            }
+            try manager.connection.startVPNTunnel(options: startOptions)
             launched = true
             Self.tunnelRouteJSON = routed.map(\.json)
             UserDefaults.standard.set(profile.id.uuidString, forKey: Self.runningKey)
@@ -473,6 +479,16 @@ final class VPNController: ObservableObject {
               let reply = await message("openconnect-reply:" + String(decoding: data, as: UTF8.self)) else { return nil }
         let text = String(decoding: reply, as: UTF8.self)
         return text == "ok" ? nil : text
+    }
+
+    /// Recent tunnel log fetched over IPC when no shared App Group container is available.
+    func tunnelLog() async -> String? {
+        guard let data = await message("log") else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func clearTunnelLog() async {
+        _ = await message("clear-log")
     }
 
     /// What the auto-select group's own selector says of its servers, by tag; empty for a plain one.
