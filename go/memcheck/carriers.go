@@ -20,6 +20,9 @@ import (
 	N "github.com/sagernet/sing/common/network"
 )
 
+// transportSaid is what the native transport has printed: it came up, and what follows may still tell why nothing comes.
+var transportSaid = &lastLines{}
+
 // startCarrier runs a native transport as the extension does: in its own process, behind a SOCKS bridge.
 func startCarrier(spec rlios.CarrierSpec) error {
 	if spec.Config["system_resolvers"] != nil {
@@ -30,7 +33,7 @@ func startCarrier(spec rlios.CarrierSpec) error {
 		return err
 	}
 	said := &lastLines{}
-	qwdtt.MemcheckOutput = said
+	qwdtt.MemcheckOutput, transportSaid = said, said
 	if err := carrier.Start(context.Background(), spec, func(line string) { fmt.Fprintln(said, line) }); err != nil {
 		return fmt.Errorf("%s ended: %v\n%s", spec.Kind, err, said)
 	}

@@ -651,7 +651,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 	fmt.Fprintf(first, "GET / HTTP/1.1\r\nHost: o\r\n\r\n")
 	_ = first.SetReadDeadline(time.Now().Add(15 * time.Second))
 	if _, err := io.ReadFull(r, make([]byte, 100)); err != nil {
-		return fmt.Errorf("first answer: %w", err)
+		return fmt.Errorf("first answer: %w\n%s", err, transportSaid)
 	}
 	_ = first.SetReadDeadline(time.Time{})
 	debug.FreeOSMemory()
