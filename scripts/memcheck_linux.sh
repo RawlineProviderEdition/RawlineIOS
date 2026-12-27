@@ -36,16 +36,22 @@ grep -oE 'aivpn://[A-Za-z0-9_=+/-]+' "$RUNNER_TEMP/aivpn.out" | head -1 > "$SERV
 # They open TUN interfaces, and need an address that is not the loopback.
 sudo ip addr add 203.0.113.1/32 dev lo
 bash "$ROOT/scripts/jitsi_for_memcheck.sh" "$SERVERS"
-if [ "${PART:-0}" = 0 ]; then
-  # What the core holds before anything runs (Go's tables of the packages), and what the two nearest to the limit hold.
-  (GODEBUG=inittrace=1 "$SERVERS/memcheck" none "$RUNNER_TEMP" x 1 1 2>&1 || true) | awk '/^init /{print $8, $2}' | sort -rn | sed -n 1,25p
-  for name in "xhttp h3, upload unread" "mrtt 100 udp" "freeturn 48"; do
-    sudo env GODEBUG=memprofilerate=65536 ONLY="$name" EXACT=1 HEAP="$RUNNER_TEMP/heap" DETAIL=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
-    for when in paused peak; do
-      echo "heap of $name, $when"
-      # Pools and the runtime hidden: what is theirs goes to who asked.
-      go tool pprof -top -nodecount=40 -hide='^sync\.|^runtime\.|common/buf\.|bytespool' -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/heap.$when" 2>/dev/null | sed -n 5,46p || true
-    done
+# What the core holds before anything runs (Go's tables of the packages), and what the ones nearest to the limit hold.
+case "${PART:-0}" in
+0)
+  (GODEBUG=inittrace=1 "$SERVERS/memcheck" none "$RUNNER_TEMP" x 1 1 2>&1 || true) |
+    awk '/^init /{print $8, $2; sum += $8} END {print sum, "all of them"}' | sort -rn | sed -n 1,30p
+  nearest=("xhttp h3" "mrtt 100 udp") ;;
+1) nearest=("cottendns" "s3 bypass") ;;
+2) nearest=("sstp" "vless mkcp") ;;
+*) nearest=("csqtt 2.1.9 100" "auto-select 30 xhttp") ;;
+esac
+for name in "${nearest[@]}"; do
+  sudo env GODEBUG=memprofilerate=65536 ONLY="$name" EXACT=1 PART=0 PARTS=1 HEAP="$RUNNER_TEMP/heap" DETAIL=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
+  for when in idle paused peak; do
+    echo "heap of $name, $when"
+    # Pools and the runtime hidden: what is theirs goes to who asked.
+    go tool pprof -top -nodecount=40 -hide='^sync\.|^runtime\.|common/buf\.|bytespool' -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/heap.$when" 2>/dev/null | sed -n 5,46p || true
   done
-fi
+done
 sudo env LIMIT_MB=50 PARALLEL=2 PART="${PART:-0}" PARTS="${PARTS:-1}" SERVERS="$SERVERS" SSL_CERT_FILE="$SERVERS/jitsi-ca.pem" "$SERVERS/memcheck"

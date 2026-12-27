@@ -26,6 +26,9 @@ const (
 	reliefWorth    = 1 << 20         // a pass that returned less was for nothing
 )
 
+// footprintNow is what iOS counts; go/memcheck, which runs elsewhere, puts its own measure here.
+var footprintNow = memory.Total
+
 type memoryRelief struct {
 	mu    sync.Mutex
 	stop  chan struct{}
@@ -65,7 +68,7 @@ func (r *memoryRelief) close() {
 	case <-r.stop:
 	default:
 		close(r.stop)
-		r.journal.closing(memory.Total())
+		r.journal.closing(footprintNow())
 	}
 	if r.tight {
 		debug.SetGCPercent(50)
@@ -102,7 +105,7 @@ func (r *memoryRelief) check(asked bool) {
 		return
 	default:
 	}
-	footprint := memory.Total()
+	footprint := footprintNow()
 	r.journal.observe(footprint)
 	switch {
 	case footprint >= reliefCritical && !r.tight:
@@ -127,7 +130,7 @@ func (r *memoryRelief) check(asked bool) {
 		return
 	}
 	debug.FreeOSMemory()
-	after := memory.Total()
+	after := footprintNow()
 	r.mu.Lock()
 	if after+reliefWorth > footprint {
 		// The memory is in use: collecting every few seconds would only cost battery.

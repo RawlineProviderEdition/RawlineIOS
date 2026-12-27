@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "patches"))
 from patch_memory_ios import own_copy, replace  # noqa: E402
 
 core = Path(sys.argv[1]).resolve()
-for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go"):
+for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go", "memory_relief.go"):
     path = core / "rlios" / name
     text = path.read_text(encoding="utf-8")
     before = "//go:build rlios_core && darwin\n"
@@ -29,6 +29,12 @@ package rlios
 
 // NewCarrier is a transport as the tunnel makes it.
 func NewCarrier(kind string) (Carrier, error) { return newCarrier(kind) }
+
+// Relieve watches the memory as the extension does (memory_relief.go).
+func Relieve(footprint func() uint64) {
+	footprintNow = footprint
+	newMemoryRelief(func(int32, string) {})
+}
 ''', encoding="utf-8", newline="\n")
 
 path = core / "carriers" / "dnstun" / "cmd" / "rawline-dnstun" / "slipstream_run_other.go"
@@ -107,6 +113,11 @@ for module in ("github.com/amnezia-vpn/amneziawg-go/v3", "golang.zx2c4.com/wireg
     head = default.read_text(encoding="utf-8").split("package device", 1)[0]
     assert "MaxSegmentSize = 1700" in ios and "//go:build" in head, module + " changed"
     default.write_text(head + "package device" + ios.split("package device", 1)[1], encoding="utf-8", newline="\n")
+# sing's own WireGuard, which is also how the check's traffic comes in: on Linux it reads into sixteen buffers of 64 KB,
+# and iOS has none of that code.
+batches = own_copy(core, "github.com/sagernet/sing-wireguard") / "udp"
+(batches / "batch_linux.go").unlink()
+replace(batches / "batch_stub.go", "//go:build !linux\n\n", "")
 bind = wireguard / "conn" / "bind_std.go"
 replace(bind, 'runtime.GOOS == "linux" || runtime.GOOS == "android"', 'runtime.GOOS == "android"', 5)
 features = wireguard / "conn" / "features_linux.go"

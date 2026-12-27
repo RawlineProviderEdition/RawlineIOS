@@ -30,8 +30,8 @@ UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
 LOCAL, LOCAL_FAST = 16 * KB, 128 * KB         # between the core and an app of the same device
 SCRATCH = 16 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
-UPLOAD_SENT = 1 * MB    # XHTTP packet-up: the POSTs the server has not answered yet, of all connections together
-UPLOAD_OWN = 512 * KB   # and beside them those of each connection, so that one that hangs does not stop the rest
+UPLOAD_SENT = 5 * UPLOAD_POST  # XHTTP packet-up: the POSTs the server has not answered yet, of all connections together
+UPLOAD_OWN = UPLOAD_POST       # and beside them those of each connection, so that one that hangs does not stop the rest
 S3_FILE = 512 * KB      # S3 Bypass: one file up
 S3_AHEAD = 2 * MB       # and the files on their way, up and down each
 S3_STREAM = 256 * KB    # yamux gives every stream this much before anything is said about windows
@@ -321,7 +321,7 @@ def xray(core: Path):
     # nothing took the whole upload into the memory of both. A server's small posts get as many more.
     dialer = transport / "splithttp/dialer.go"
     replace(dialer, "\txmuxClient.hold()\n\tgo func() {\n\t\tvar seq int64\n",
-            f"\txmuxClient.hold()\n\tunanswered := make(chan struct{{}}, max(2, {UPLOAD_OWN}/maxUploadSize)) // RawlineIOS\n"
+            f"\txmuxClient.hold()\n\tunanswered := make(chan struct{{}}, max(1, {UPLOAD_OWN}/maxUploadSize)) // RawlineIOS\n"
             "\tgo func() {\n\t\tvar seq int64\n")
     replace(dialer, "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tgo func(hClient DialerClient, held *XmuxClient) {\n",
             "\t\t\t\tdynamicXmuxClient.hold()\n\t\t\t\tplace := unanswered\n"

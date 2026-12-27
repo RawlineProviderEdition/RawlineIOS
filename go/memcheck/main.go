@@ -618,6 +618,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 		}
 	}
 	start(run.Core, run.Xray)
+	rlios.Relieve(held)
 	kick(mixedPort+4000, "10.8.0.2")
 	stopPhone, err := child(s.name, "phone", "", "", strconv.Itoa(tunPort), strconv.Itoa(mixedPort))
 	if err != nil {
@@ -656,6 +657,10 @@ func client(s sample, originAddr string, mixedPort int) error {
 	_ = first.SetReadDeadline(time.Time{})
 	debug.FreeOSMemory()
 	idle := held()
+	heap(".idle")
+	if os.Getenv("DETAIL") != "" {
+		detail(s.name, "idle")
+	}
 
 	var peaks []uint64
 	stop, done := make(chan struct{}), make(chan struct{})

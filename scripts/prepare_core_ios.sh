@@ -120,4 +120,5 @@ sys.argv = ["reality_overlay.py", "--in-place"]
 reality_overlay.main()')
 # Buffers for a process that iOS ends at 50 MB.
 "$PY" "$ROOT/go/patches/patch_memory_ios.py" "$CORE"
+"$PY" "$ROOT/go/patches/patch_start_ios.py" "$CORE"
 echo "RawlineCore prepared for iOS"
