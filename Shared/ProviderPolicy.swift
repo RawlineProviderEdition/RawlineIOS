@@ -227,11 +227,12 @@ enum SubscriptionAccessPolicy {
 
 /// Unconditional Provider Edition and managed-mode runtime security locks.
 enum ManagedRuntimePolicy {
-    /// Unconditional Provider Edition runtime locks: Block QUIC, Bypass LAN, and HWID stay ON.
+    /// Unconditional Provider Edition runtime locks: Block QUIC, Bypass LAN, Strict Route, and HWID stay ON.
     static func enforceProviderSettings(_ settings: VPNSettings) -> VPNSettings {
         var out = settings
         out.blockQUIC = true
         out.bypassLAN = true
+        out.strictRoute = true
         out.subscriptionHWID = true
         return out
     }

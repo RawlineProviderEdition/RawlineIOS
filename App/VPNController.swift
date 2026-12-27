@@ -619,6 +619,7 @@ final class VPNController: ObservableObject {
         let isManaged = SubscriptionAccessPolicy.isManaged(activeSub)
         dict["block_quic"] = true
         dict["bypass_lan"] = true
+        dict["strict_route"] = true
         if isManaged {
             dict["managed"] = true
             dict["lan_share"] = false

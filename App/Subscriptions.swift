@@ -101,7 +101,7 @@ struct SubscriptionView: View {
             Section {
                 Toggle("Обновлять автоматически", isOn: Binding(get: { sub.autoUpdate != false }, set: { sub.autoUpdate = $0 }))
                 if sub.isManaged {
-                    Toggle(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"), isOn: .constant(true))
+                    Toggle(sub.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"), isOn: .constant(true))
                         .disabled(true)
                     if sub.route != nil {
                         NavigationLink {
@@ -111,7 +111,7 @@ struct SubscriptionView: View {
                         }
                     }
                 } else if sub.route != nil {
-                    Toggle(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"), isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
+                    Toggle(sub.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"), isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
                     NavigationLink {
                         ProviderRouteDetailView(subscription: sub)
                     } label: {

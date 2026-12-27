@@ -267,7 +267,7 @@ struct VPNSettings: Codable, Equatable {
     var ipv6 = true
     var bypassLAN = true
     var sniff = true
-    var strictRoute = false
+    var strictRoute = true
     var directDomains: [String] = []
     var directCIDRs: [String] = []
     var directRU = false

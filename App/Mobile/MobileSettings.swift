@@ -119,7 +119,8 @@ struct TunSettingsView: View {
                 if store.settings.sniff {
                     Toggle("Передавать серверу имя сайта вместо IP", isOn: $store.settings.sniffOverride)
                 }
-                Toggle("Строгий маршрут", isOn: $store.settings.strictRoute)
+                Toggle("Строгий маршрут", isOn: .constant(true))
+                    .disabled(true)
                 ChoiceRow("MTU", selection: $store.settings.mtu,
                           options: [(Text("Авто (4064)"), 0)] + [1280, 1400, 1500, 4064, 9000].map { (Text(verbatim: "\($0)"), $0) })
             }.mobileRow()

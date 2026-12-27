@@ -511,10 +511,7 @@ struct MobileHomeView: View {
 
     private var routingText: String {
         if providerLocked {
-            if let name = routeSubscription?.providerRouteDisplayName {
-                return String(localized: "Маршрутизация провайдера: \(name)")
-            }
-            return String(localized: "Маршрутизация провайдера")
+            return routeSubscription?.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера")
         }
         return String(localized: "Маршрутизация: \(routes.currentName)")
     }
@@ -537,7 +534,7 @@ struct MobileHomeView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "lock.fill").font(.system(size: 13))
-                                    Text(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                    Text(sub.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"))
                                         .font(.geologica(15, .bold))
                                 }
                                 Text("Управляется провайдером. Нажмите для просмотра правил в режиме чтения.")
@@ -559,7 +556,7 @@ struct MobileHomeView: View {
                                 useProviderRoute(true)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(sub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                    Text(sub.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"))
                                         .font(.geologica(15, .bold))
                                     Text("Правила, которые прислала подписка. Чтобы отключить их, выберите другой профиль ниже.")
                                         .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)

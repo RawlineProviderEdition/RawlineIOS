@@ -173,10 +173,11 @@ func DefaultSettings() Settings {
 		RemoteDNS: "https://1.1.1.1/dns-query",
 		DirectDNS: "local",
 		// 0: sing-box picks 4064 inside a Network Extension (utun slows down sharply above it).
-		MTU:       0,
-		IPv6:      true,
-		BypassLAN: true,
-		Sniff:     true,
+		MTU:         0,
+		IPv6:        true,
+		BypassLAN:   true,
+		StrictRoute: true,
+		Sniff:       true,
 	}
 }
 
@@ -266,6 +267,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if settings.Managed {
 		settings.BlockQUIC = true
 		settings.BypassLAN = true
+		settings.StrictRoute = true
 		settings.LANShare = false
 		settings.DashboardPath = ""
 		settings.Stats = false

@@ -89,12 +89,13 @@ func runTests() throws {
     var settings = VPNSettings()
     settings.blockQUIC = false
     settings.bypassLAN = false
+    settings.strictRoute = false
     settings.lanShare = true
     settings.dashboard = true
     settings.stats = true
     settings.warpAll = true
     let enforcedManaged = ManagedRuntimePolicy.enforceSettings(settings, managed: true)
-    check(enforcedManaged.blockQUIC && enforcedManaged.bypassLAN && enforcedManaged.subscriptionHWID, "provider locks enforced")
+    check(enforcedManaged.blockQUIC && enforcedManaged.bypassLAN && enforcedManaged.strictRoute && enforcedManaged.subscriptionHWID, "provider locks enforced")
     check(!enforcedManaged.lanShare && !enforcedManaged.dashboard && !enforcedManaged.stats, "managed locks disable LAN share/dashboard/stats")
     check(enforcedManaged.warpAll, "landing proxy WARP remains allowed in managed mode")
 
@@ -102,7 +103,7 @@ func runTests() throws {
     var freshSettings = VPNSettings()
     freshSettings.updateOnOpen = false
     SecureDefaultsMigration.run(settings: &freshSettings, defaults: defaults, isExistingInstall: false)
-    check(freshSettings.updateOnOpen && freshSettings.blockQUIC && freshSettings.bypassLAN && freshSettings.subscriptionHWID, "fresh install migration sets secure defaults")
+    check(freshSettings.updateOnOpen && freshSettings.blockQUIC && freshSettings.bypassLAN && freshSettings.strictRoute && freshSettings.subscriptionHWID, "fresh install migration sets secure defaults")
 
     // 7. StartupRefreshDeduplicator & RequestIdentity
     var nowSec: TimeInterval = 100

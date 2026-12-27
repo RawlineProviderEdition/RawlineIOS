@@ -33,7 +33,7 @@ struct MobileRoutingView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "lock.fill").foregroundStyle(palette.accent)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(managedSub.providerRouteDisplayName.map { String(localized: "Маршрутизация провайдера: \($0)") } ?? String(localized: "Маршрутизация провайдера"))
+                                Text(managedSub.providerRouteDisplayName ?? String(localized: "Маршрутизация провайдера"))
                                     .font(.geologica(15, .bold))
                                 Text("Управляется провайдером. Изменение или отключение недоступно; нажмите для просмотра правил.")
                                     .font(.geologica(12)).foregroundStyle(palette.muted)
