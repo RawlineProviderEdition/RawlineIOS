@@ -97,21 +97,29 @@ struct SubscriptionView: View {
                 TextField("UserAgent", text: Binding(get: { sub.userAgent ?? "" }, set: { sub.userAgent = $0.isEmpty ? nil : $0 }))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Период автообновления (мин)", text: $minutes).keyboardType(.numberPad)
-                Toggle(isOn: Binding(get: { sub.allowInsecureRequests == true }, set: { sub.allowInsecureRequests = $0 ? true : nil })) {
-                    Text("Разрешать недействительный TLS-сертификат подписки")
-                    Text("Не проверять сертификат сайта при загрузке этой подписки. Настройки TLS серверов не изменяются.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
             } header: { Text("Запрос") } footer: {
                 Text("Пусто — по умолчанию: 30 с, UserAgent Happ, период от провайдера (иначе 12 ч). Период — не меньше 15 минут.")
             }
             Section {
                 Toggle("Обновлять автоматически", isOn: Binding(get: { sub.autoUpdate != false }, set: { sub.autoUpdate = $0 }))
-                if sub.route != nil {
+                if sub.isManaged {
+                    Toggle("Маршрутизация провайдера", isOn: .constant(true))
+                        .disabled(true)
+                    if sub.route != nil {
+                        NavigationLink("Просмотр маршрутизации провайдера") {
+                            ProviderRouteDetailView(subscription: sub)
+                        }
+                    }
+                } else if sub.route != nil {
                     Toggle("Маршрутизация провайдера", isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
+                    NavigationLink("Просмотр маршрутизации провайдера") {
+                        ProviderRouteDetailView(subscription: sub)
+                    }
                 }
             } footer: {
-                if sub.route != nil {
+                if sub.isManaged {
+                    Text("Управляется провайдером. Правила маршрутизации доступны только для просмотра.")
+                } else if sub.route != nil {
                     Text("Провайдер прислал правила: какие сайты идут напрямую, через прокси или блокируются. Они действуют для серверов этой подписки.")
                 }
             }
@@ -159,7 +167,9 @@ struct SubscriptionView: View {
         }
         keep(\.name); keep(\.url); keep(\.sortRule); keep(\.include); keep(\.exclude); keep(\.ignoreFilters); keep(\.countries)
         keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds); keep(\.userAgent)
-        keep(\.updateMinutes); keep(\.allowInsecureRequests); keep(\.autoUpdate); keep(\.useRoute)
+        keep(\.updateMinutes); keep(\.autoUpdate)
+        if !before.isManaged { keep(\.useRoute) }
+        next.allowInsecureRequests = nil
         ManagedSubscriptionPolicy.preserveProviderPolicy(from: before, to: &next)
         let rerouted = next.route != nil && (next.useRoute != false) != (before.useRoute != false)
         store.updateSubscription(next)

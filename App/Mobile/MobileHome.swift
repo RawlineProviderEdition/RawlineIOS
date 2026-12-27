@@ -46,6 +46,7 @@ struct MobileHomeView: View {
     @State private var groupMenu = false
     @State private var routeMenu = false
     @State private var newRoute: RouteProfileModel?
+    @State private var inspectProviderRoute: Subscription?
     @State private var openGroupSwipe: UUID?
     /// The server whose menu is open (its row held and let go).
     @State private var menuProfile: StoredProfile?
@@ -127,6 +128,16 @@ struct MobileHomeView: View {
                 .mobileThemed()
             }
             .sheet(item: $newRoute) { profile in NavigationStack { RouteProfileEditor(profile: profile) }.mobileThemed() }
+            .sheet(item: $inspectProviderRoute) { sub in
+                NavigationStack {
+                    ProviderRouteDetailView(subscription: sub)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Закрыть") { inspectProviderRoute = nil }
+                            }
+                        }
+                }.mobileThemed()
+            }
             .sheet(item: $openConnect) { challenge in
                 OpenConnectAuthView(challenge: challenge) { values, cancel in
                     dismissedOpenConnect = challenge.challenge.id
@@ -481,7 +492,8 @@ struct MobileHomeView: View {
         guard let group = store.selected?.group else { return nil }
         return store.db.subscriptions.first { $0.id.uuidString == group }
     }
-    private var providerLocked: Bool { routeSubscription.map { $0.route != nil && $0.useRoute != false } ?? false }
+    private var providerManaged: Bool { routeSubscription?.isManaged == true }
+    private var providerLocked: Bool { routeSubscription.map { $0.isManaged || ($0.route != nil && $0.useRoute != false) } ?? false }
 
     /// A rule of the routing in use sends traffic to a WARP profile.
     private var routeUsesWarp: Bool {
@@ -510,42 +522,76 @@ struct MobileHomeView: View {
         return FittedSheet {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Маршрутизирующий профиль").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
-                    if routeSubscription?.route != nil {
+                    if let sub = routeSubscription, sub.isManaged {
                         Button {
                             if SwipeGesture.justSwiped { return }
-                            routeMenu = false
-                            useProviderRoute(true)
+                            leave { inspectProviderRoute = sub }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Маршрутизация провайдера").font(.geologica(15, .bold))
-                                Text("Правила, которые прислала подписка. Чтобы отключить их, выберите другой профиль ниже.")
+                                HStack(spacing: 6) {
+                                    Image(systemName: "lock.fill").font(.system(size: 13))
+                                    Text("Маршрутизация провайдера").font(.geologica(15, .bold))
+                                }
+                                Text("Управляется провайдером. Нажмите для просмотра правил в режиме чтения.")
                                     .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16).padding(.vertical, 12)
-                            .glass(MobilePalette.row, tint: providerLocked ? palette.accent : nil)
+                            .glass(MobilePalette.row, tint: palette.accent)
                         }
                         .buttonStyle(PressScale())
                         .foregroundStyle(palette.text)
-                        .accessibilityValue(providerLocked ? Text("Текущий маршрутизирующий профиль") : Text(""))
+                        .accessibilityValue(Text("Текущий маршрутизирующий профиль"))
                         .padding(.bottom, 6)
-                    }
-                    routeChoice(nil, String(localized: "По умолчанию"))
-                    ForEach(routes.profiles) { profile in
-                        routeChoice(profile.id, profile.name)
-                            .reorderable(profile.id, in: routeOrder)
-                    }
-                    HStack(spacing: 12) {
-                        Button { leave { newRoute = RouteProfileModel(name: String(localized: "Новый профиль")) } } label: {
-                            Text("Добавить профиль").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                    } else {
+                        if let sub = routeSubscription, sub.route != nil {
+                            Button {
+                                if SwipeGesture.justSwiped { return }
+                                routeMenu = false
+                                useProviderRoute(true)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Маршрутизация провайдера").font(.geologica(15, .bold))
+                                    Text("Правила, которые прислала подписка. Чтобы отключить их, выберите другой профиль ниже.")
+                                        .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .glass(MobilePalette.row, tint: providerLocked ? palette.accent : nil)
+                            }
+                            .buttonStyle(PressScale())
+                            .foregroundStyle(palette.text)
+                            .accessibilityValue(providerLocked ? Text("Текущий маршрутизирующий профиль") : Text(""))
+                            Button {
+                                if SwipeGesture.justSwiped { return }
+                                leave { inspectProviderRoute = sub }
+                            } label: {
+                                Label("Посмотреть правила провайдера", systemImage: "eye")
+                                    .font(.geologica(13))
+                                    .frame(maxWidth: .infinity, minHeight: 42)
+                                    .glass(MobilePalette.row)
+                            }
+                            .buttonStyle(PressScale())
+                            .foregroundStyle(palette.text)
+                            .padding(.bottom, 6)
                         }
-                        Button { leave { go(.routing) } } label: {
-                            Text("Управление профилями").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                        routeChoice(nil, String(localized: "По умолчанию"))
+                        ForEach(routes.profiles) { profile in
+                            routeChoice(profile.id, profile.name)
+                                .reorderable(profile.id, in: routeOrder)
                         }
+                        HStack(spacing: 12) {
+                            Button { leave { newRoute = RouteProfileModel(name: String(localized: "Новый профиль")) } } label: {
+                                Text("Добавить профиль").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                            }
+                            Button { leave { go(.routing) } } label: {
+                                Text("Управление профилями").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                            }
+                        }
+                        .buttonStyle(PressScale())
+                        .foregroundStyle(palette.text)
+                        .padding(.top, 12)
                     }
-                    .buttonStyle(PressScale())
-                    .foregroundStyle(palette.text)
-                    .padding(.top, 12)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -574,6 +620,7 @@ struct MobileHomeView: View {
 
     /// RouteQuickSwitch.switchTo: the profile becomes current and a running tunnel reloads with it at once.
     private func switchRoute(_ id: UUID?) {
+        guard !providerManaged else { return }
         let wasProvider = providerLocked
         guard wasProvider || routes.currentID != id else { return }
         routes.currentID = id
@@ -591,7 +638,7 @@ struct MobileHomeView: View {
     }
 
     private func setProviderRoute(_ on: Bool) {
-        guard var sub = routeSubscription else { return }
+        guard var sub = routeSubscription, !sub.isManaged else { return }
         sub.useRoute = on
         store.updateSubscription(sub)
     }
