@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cottenserver "RawlineCore/carriers/cottendns/server"
+	"RawlineCore/carriers/qwdtt"
 	soarlib "RawlineCore/carriers/soar"
 	"RawlineCore/rlios"
 
@@ -29,6 +30,7 @@ func startCarrier(spec rlios.CarrierSpec) error {
 		return err
 	}
 	said := &lastLines{}
+	qwdtt.MemcheckOutput = said
 	if err := carrier.Start(context.Background(), spec, func(line string) { fmt.Fprintln(said, line) }); err != nil {
 		return fmt.Errorf("%s ended: %v\n%s", spec.Kind, err, said)
 	}

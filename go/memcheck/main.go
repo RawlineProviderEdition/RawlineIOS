@@ -524,6 +524,9 @@ func (s sample) profile() (rlios.Profile, error) {
 		p.StallCheck = s.stall
 		return p, err
 	}
+	if s.text == "" && (s.relay || s.turns != "") {
+		return rlios.ParseLink(s.link) // most of these have no name after a #
+	}
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")
 	}
@@ -785,6 +788,10 @@ func envInt(name string, or int) int {
 func main() {
 	if len(os.Args) == 6 {
 		port, mixedPort := must(strconv.Atoi(os.Args[4])), must(strconv.Atoi(os.Args[5]))
+		if os.Args[1] == "phone" { // it is the same for every sample
+			phone(mixedPort, port)
+			return
+		}
 		for _, s := range samples(os.Args[2], os.Args[3], port) {
 			if s.name != os.Getenv("SAMPLE") {
 				continue
@@ -796,9 +803,6 @@ func main() {
 					at = outside
 				}
 				server(s, fmt.Sprintf("%s:%d", at, port+1000), port)
-				return
-			case "phone":
-				phone(mixedPort, port)
 				return
 			}
 			// The endpoint's own address, which it takes for the loopback.

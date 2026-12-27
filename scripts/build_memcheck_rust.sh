@@ -57,9 +57,15 @@ rustup target add --toolchain "$TOOLCHAIN" "$TARGET"
 (cd "$WORK/src/rust-server" && cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET")
 cp "$WORK/src/rust-server/target/$TARGET/release/csqtt" "$OUT/$LIB-server"
 python3 "$WORK/rawline/script/$PREPARE" "$WORK/src"
-cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET" --manifest-path "$WORK/src/rust-client/Cargo.toml"
+# The library of the phone, with a main of its own.
+python3 "$ROOT/go/patches/rust_ios.py" csqtt "$WORK/src/rust-client" "$SYMBOL" "$NAME"
+CARGO_PROFILE_RELEASE_PANIC=unwind CARGO_PROFILE_RELEASE_STRIP=none \
+  cargo +"$TOOLCHAIN" build --release --locked --lib --manifest-path "$WORK/src/rust-client/Cargo.toml"
 case "$LIB" in
   csqtt-compat) CLIENT=csqtt-compat ;;
   *) CLIENT=$LIB-transport ;;
 esac
-cp "$WORK/src/rust-client/target/$TARGET/release/client" "$OUT/$CLIENT"
+RUST=$(echo "$NAME" | tr '[:upper:]' '[:lower:]')
+cp "$WORK/src/rust-client/target/release/lib$RUST.so" "$OUT/"
+echo "int $SYMBOL(void); int main(void) { return $SYMBOL(); }" > "$WORK/main.c"
+gcc -o "$OUT/$CLIENT" "$WORK/main.c" -L"$OUT" "-l$RUST" -Wl,-rpath,'$ORIGIN'

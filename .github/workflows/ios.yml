@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: memcheck-rust
-          key: memcheck-rust-${{ matrix.lib }}-${{ hashFiles('scripts/build_memcheck_rust.sh', 'scripts/build_rust_ios.sh', 'scripts/build_aivpn_ios.sh', 'core.properties') }}
+          key: memcheck-rust-${{ matrix.lib }}-${{ hashFiles('scripts/build_memcheck_rust.sh', 'go/patches/rust_ios.py', 'scripts/build_rust_ios.sh', 'scripts/build_aivpn_ios.sh', 'core.properties') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: bash scripts/build_memcheck_rust.sh ${{ matrix.lib }} memcheck-rust
       - uses: actions/upload-artifact@v7

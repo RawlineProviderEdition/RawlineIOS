@@ -36,6 +36,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"syscall"
 )
 
 // A child process here: the extension has the same code as a library.
@@ -46,11 +48,20 @@ func runSlipstream(args []string) (<-chan struct{}, func(), error) {
 	}
 	c := exec.Command(filepath.Join(filepath.Dir(exe), "slipstream-client"), args[1:]...)
 	c.Stdout, c.Stderr = os.Stderr, os.Stderr
-	if err := c.Start(); err != nil {
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	started, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread() // the signal comes when the thread that started it ends
+		err := c.Start()
+		started <- err
+		if err == nil {
+			_ = c.Wait()
+		}
+	}()
+	if err := <-started; err != nil {
 		return nil, nil, err
 	}
-	done := make(chan struct{})
-	go func() { _ = c.Wait(); close(done) }()
 	return done, func() { _ = c.Process.Kill() }, nil
 }
 ''', encoding="utf-8", newline="\n")
@@ -67,3 +78,12 @@ path.write_text(text.replace(before, before + '''	if MemcheckLease != nil {
 // MemcheckLease stands in for the call service.
 var MemcheckLease func() (user, pass string, urls []string)
 ''', encoding="utf-8", newline="\n")
+
+# What a CSQTT client says goes to the bridge alone, which keeps only what it understands.
+path = core / "carriers" / "qwdtt" / "csqtt_bridge.go"
+text = path.read_text(encoding="utf-8")
+before = "command.Stdout, command.Stderr = writer, writer\n"
+assert text.count(before) == 1, "csqtt_bridge.go changed"
+path.write_text(text.replace(before, "said := io.MultiWriter(writer, MemcheckOutput)\n\tcommand.Stdout, command.Stderr = said, said\n")
+                + "\n// MemcheckOutput gets what the CSQTT client prints.\nvar MemcheckOutput io.Writer = io.Discard\n",
+                encoding="utf-8", newline="\n")
