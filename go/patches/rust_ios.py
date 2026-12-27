@@ -36,6 +36,17 @@ def csqtt(client: Path, symbol: str, framework: str):
     if relay.exists():
         relay.write_text(once(relay.read_text(encoding="utf-8"), "mpsc::channel::<Vec<u8>>(10000)",
                               "mpsc::channel::<Vec<u8>>(1024)", "csqtt direct relay"), encoding="utf-8", newline="\n")
+    # 2.5.0 wakes the writer of the answers only while its queue is short. A server that sends first (what is left of
+    # the connections of an earlier run) fills it before the app has asked anything, the writer waits for the app's
+    # address and takes the wakes with it, and no answer ever leaves: connected, and nothing loads. After every
+    # packet, as 2.5.3 and 2.6.0 do.
+    dispatcher = client / "dispatcher.rs"
+    text = dispatcher.read_text(encoding="utf-8")
+    if "let wake = self.inbound.len()" in text:
+        text = once(text, "        let wake = self.inbound.len() <= 2;\n", "", "csqtt downlink wake")
+        text = once(text, "        if wake {\n            self.tun_wake.notify_one();\n        }\n",
+                    "        self.tun_wake.notify_one();\n", "csqtt downlink wake")
+        dispatcher.write_text(text, encoding="utf-8", newline="\n")
     # The pool of packets: sized for a hundred workers where the extension runs ten, and it kept up to 8 MB of
     # them after a burst. Now what the workers of this run can have in their queues, and 512 KB kept.
     packet = client / "packet.rs"
