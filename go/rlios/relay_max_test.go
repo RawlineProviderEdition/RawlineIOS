@@ -3,6 +3,7 @@ package rlios
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -119,5 +120,37 @@ func TestPreferMAX(t *testing.T) {
 				t.Errorf("rawline://add of %s: %v %s", text, err, b)
 			}
 		}
+	}
+}
+
+// "prov":"teams" in sa, as the other Rawline apps write it: VK Teams whatever the defaults are, and shared again so.
+func TestMrttLinkNamesTeams(t *testing.T) {
+	pin := "sha256/" + base64.StdEncoding.EncodeToString(make([]byte, 32))
+	base := "host=203.0.113.7&peer=46000&password=pw1"
+	binding := jsonText(map[string]any{"provider": "vk", "peer": "203.0.113.7:46000", "url": "https://203.0.113.7:56002/api/turn-binding",
+		"grant": mrttBindingGrant("vk", "pw1"), "workers": 30, "pin": pin, "server_selected": true})
+	setMaxDefaults(t)
+	for name, link := range map[string]string{
+		"v2":             "connect?v=2&" + base + "&sa=" + url.QueryEscape(`{"prov":"teams"}`),
+		"v2, its server": "connect?v=2&" + base + "&sa=" + url.QueryEscape(jsonText(map[string]any{"prov": "teams", "pin": pin, "server_selected": true})),
+		"v3":             "connect?v=3&" + base + "&binding=" + url.QueryEscape(binding) + "&sa=" + url.QueryEscape(`{"prov":"teams"}`),
+	} {
+		p, err := ParseLink(mrttEncrypt(link))
+		if err != nil || p.Account != "teams" || p.AccountAssumed || p.Carrier["binding"] != nil {
+			t.Fatalf("%s: %v %q %v", name, err, p.Account, p.Carrier["binding"])
+		}
+		p.Name = "renamed"
+		for _, shared := range []string{ShareLink(jsonText(p)), p.Link} {
+			again, err := ParseLink(shared)
+			if err != nil || again.Account != "teams" || again.AccountAssumed {
+				t.Errorf("%s shared as %.20s: %v %q", name, shared, err, again.Account)
+			}
+		}
+	}
+	if p, _ := ParseLink(mrttEncrypt("connect?v=2&" + base)); p.Account != "max" || !p.AccountAssumed {
+		t.Errorf("a link that names nothing: %q", p.Account)
+	}
+	if p, _ := ParseLink(mrttEncrypt("connect?v=3&" + base + "&binding=" + url.QueryEscape(binding))); p.Account != "" || p.Carrier["binding"] == nil {
+		t.Errorf("a server's own account: %q", p.Account)
 	}
 }

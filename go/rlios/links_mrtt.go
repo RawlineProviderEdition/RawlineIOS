@@ -240,6 +240,10 @@ func parseMrtt(link string) (Profile, error) {
 			}
 		}
 	}
+	if str(access["prov"]) == "teams" {
+		// Rawline's own name in sa, which MRTT's app skips: the calls of VK Teams instead of the server's accounts.
+		provider, named, useServer = "teams", true, false
+	}
 	cfg := map[string]any{"peer": peer, "password": secret, "device_id": newDeviceID(),
 		"turn_transport": relayString("mrtt", "turn_transport", "udp"), "native_srtp": relayString("mrtt", "srtp_mode", "auto"), "custom_turn_ips": "", "diag_key": value("dk"), "network_dns": publicResolvers, "workers": workers}
 	p := Profile{Name: name, Type: "mrtt", Carrier: cfg, Native: true}

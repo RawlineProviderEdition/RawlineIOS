@@ -158,7 +158,7 @@ func mrttFromStored(obj map[string]any) (Profile, error) {
 		if access == nil {
 			access = map[string]any{}
 		}
-		if provider == "vk" || provider == "max" {
+		if provider != "" {
 			access["prov"] = provider
 		}
 		if _, has := access["server_selected"]; has || chosen || !useServer {
@@ -170,9 +170,6 @@ func mrttFromStored(obj map[string]any) (Profile, error) {
 	p, err := parseMrtt("mrtt://" + mrttSeal("connect?"+q.Encode()))
 	if err != nil {
 		return p, err
-	}
-	if provider == "teams" {
-		p.Account, p.Note = "teams", "runs on VK Teams calls (no account)"
 	}
 	storedChoice(p.Carrier, "turn_transport", obj["turn_transport"], "udp", "tcp")
 	storedChoice(p.Carrier, "native_srtp", obj["srtp_mode"], "auto", "wrap", "dtls")
