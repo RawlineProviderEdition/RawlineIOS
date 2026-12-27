@@ -908,7 +908,11 @@ func measure(s sample, dir, pin string, i int) error {
 	defer stop()
 	cli := exec.Command(client, "client", dir, pin, port, strconv.Itoa(23000+i))
 	cli.Env, cli.Stdout, cli.Stderr = append(os.Environ(), "SAMPLE="+name), os.Stdout, os.Stderr
-	return cli.Run()
+	err = cli.Run()
+	if err != nil && s.turns == "csqtt" {
+		serverSide()
+	}
+	return err
 }
 
 // The transports set os.Args as if they were programs of their own.

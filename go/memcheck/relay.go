@@ -182,6 +182,10 @@ func program(name string, args ...string) {
 	c := exec.Command(filepath.Join(os.Getenv("SERVERS"), name), args...)
 	out := &lastLines{}
 	c.Stdout, c.Stderr = out, out
+	if log, err := os.Create(serverLog(name)); err == nil {
+		c.Stdout = io.MultiWriter(out, log)
+		c.Stderr = c.Stdout
+	}
 	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	started := make(chan error, 1)
 	go func() {
@@ -198,6 +202,28 @@ func program(name string, args ...string) {
 		panic(err)
 	}
 	time.Sleep(1500 * time.Millisecond)
+}
+
+// serverLog is where the last server of that name has written what it said.
+func serverLog(name string) string { return filepath.Join(os.TempDir(), "memcheck-"+name+".log") }
+
+// serverSide tells why a CSQTT server that runs may have answered nothing: its log and the network it has set up.
+func serverSide() {
+	logs, _ := filepath.Glob(serverLog("csqtt*-server"))
+	newest, when := "", time.Time{}
+	for _, path := range logs {
+		if at, err := os.Stat(path); err == nil && at.ModTime().After(when) {
+			newest, when = path, at.ModTime()
+		}
+	}
+	said, _ := os.ReadFile(newest)
+	fmt.Printf("--- %s:\n%s\n", filepath.Base(newest), said[max(0, len(said)-6000):])
+	for _, ask := range []string{"ip -s addr show csqtt1", "ip rule", "ip route", "ip route show table all type local", "iptables -t mangle -S",
+		"iptables -t nat -S", "iptables -vnL FORWARD", "ss -lntup"} {
+		out, err := exec.Command("sh", "-c", ask).CombinedOutput()
+		fmt.Printf("--- %s: %v\n%s", ask, err, out)
+	}
+	fmt.Println("---")
 }
 
 // lastLines keeps the end of what is written to it, and passes all of it on with $LOG.
