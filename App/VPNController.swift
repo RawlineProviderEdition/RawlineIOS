@@ -355,7 +355,13 @@ final class VPNController: ObservableObject {
         // (RawlineMobile's AccountLab.turnAccount).
         switch TurnChoice.of(profile) {
         case .profile:
-            // A profile that only asks for an account runs on guest calls until one is added.
+            // A profile that only asks for an account runs on guest calls until one is added. A Keychain that does not
+            // answer yet is not the same as no account.
+            switch TurnChoice.own(profile) {
+            case "vk": for slot in VKAccountStore.available { try VKAccountStore.slot(slot).reload() }
+            case "max": try MAXAccountStore.shared.reload()
+            default: break
+            }
             if TurnChoice.effective(profile) == .teams { json = try settingAccount(json, "teams") }
         case .teams: json = try settingAccount(json, "teams")
         case .first: json = try settingAccount(json, "vk")

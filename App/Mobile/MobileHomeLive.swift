@@ -291,11 +291,26 @@ struct CurrentConnectionsView: View {
     private static func traffic(_ up: Int64, _ down: Int64) -> String { "↑ \(StatsModel.size(up))  ↓ \(StatsModel.size(down))" }
 }
 
+/// How tall each kind of FittedSheet was.
+@MainActor
+private enum SheetHeights { static var last: [ObjectIdentifier: CGFloat] = [:] }
+
 /// A sheet as tall as what it holds, from the bottom edge up (RawlineMobile's MobileSheetDialog); a long list opens
 /// at two thirds of the screen and can be pulled to the top.
 struct FittedSheet<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    @State private var height: CGFloat = 340
+    let content: () -> Content
+    @State private var height: CGFloat
+
+    /// It opens as tall as the same sheet was last time, not at a height that is put right in front of the user.
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+        _height = State(initialValue: SheetHeights.last[ObjectIdentifier(Content.self)] ?? 340)
+    }
+
+    private func measured(_ value: CGFloat) {
+        height = value
+        SheetHeights.last[ObjectIdentifier(Content.self)] = value
+    }
 
     private var most: CGFloat { UIScreen.main.bounds.height * 0.66 }
 
@@ -304,8 +319,8 @@ struct FittedSheet<Content: View>: View {
             ScrollView {
                 content().background(GeometryReader { box in
                     Color.clear
-                        .onAppear { height = box.size.height }
-                        .onChange(of: box.size.height) { height = $0 }
+                        .onAppear { measured(box.size.height) }
+                        .onChange(of: box.size.height) { measured($0) }
                 })
             }
             .bouncesWhenLonger()

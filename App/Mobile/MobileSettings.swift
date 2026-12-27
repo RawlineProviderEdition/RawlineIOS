@@ -233,30 +233,54 @@ struct AccountLabView: View {
     @ObservedObject private var events = AccountEvents.shared
     @ObservedObject private var second = MAXAccountStore.shared
     @State private var removing: TurnChoice?
+    /// The tab tapped; until then the first one that has an account.
+    @State private var tapped: TurnService?
 
     var body: some View {
+        let first = VKAccountStore.linked, slots = second.linkedSlots
+        let tab = tapped ?? (first.isEmpty ? .second : .first)
         Form {
-            Section {
-                let first = VKAccountStore.linked
-                if first.isEmpty, second.linkedSlots.isEmpty {
-                    Text("Аккаунтов нет").foregroundStyle(.secondary)
-                }
-                ForEach(first, id: \.slot) { store in
-                    row(.first(store.slot), service: .first, title: store.title, detail: store.status, failed: store.expired)
-                }
-                ForEach(second.linkedSlots, id: \.self) { slot in
-                    row(.second(slot), service: .second, title: second.title(slot), detail: second.detail(slot))
-                }
-            } footer: {
-                Text("Аккаунты добавляются в настройках сервера: Изменить → Добавить TURN аккаунт. Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Чтобы удалить аккаунт, смахните его влево.")
-            }.mobileRow()
+            if first.isEmpty, slots.isEmpty {
+                Section {
+                    Text("Привяжите TURN аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт. После этого он появится здесь.")
+                        .foregroundStyle(.secondary)
+                }.mobileRow()
+            } else {
+                Section {
+                    Picker("Сервис", selection: Binding(get: { tab }, set: { tapped = $0 })) {
+                        ForEach([TurnService.first, .second]) { Text(verbatim: $0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if tab == .first {
+                        if first.isEmpty { none(.first) }
+                        ForEach(first, id: \.slot) { store in
+                            row(.first(store.slot), service: .first, title: store.title, detail: store.status, failed: store.expired)
+                        }
+                    } else {
+                        if slots.isEmpty { none(.second) }
+                        ForEach(slots, id: \.self) { slot in
+                            row(.second(slot), service: .second, title: second.title(slot), detail: second.detail(slot))
+                        }
+                    }
+                } footer: {
+                    Text("Аккаунты добавляются в настройках сервера: Изменить → Добавить TURN аккаунт. Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Чтобы удалить аккаунт, смахните его влево.")
+                }.mobileRow()
+            }
         }
         .mobileForm()
         .navigationTitle("Лаборатория аккаунтов")
         .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { if let removing { TurnAccounts.remove(removing) } }
+            Button("Удалить", role: .destructive) {
+                // The tab stays when its last account goes.
+                if case .second? = removing { tapped = .second } else { tapped = .first }
+                if let removing { TurnAccounts.remove(removing) }
+            }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Он удалится с этого устройства для всех серверов.") }
+    }
+
+    private func none(_ service: TurnService) -> some View {
+        Text("Аккаунтов \(service.title) пока нет").foregroundStyle(.secondary)
     }
 
     private func row(_ choice: TurnChoice, service: TurnService, title: String, detail: String, failed: Bool = false) -> some View {

@@ -6,7 +6,7 @@ import SwiftUI
 struct MRTTSubscriptionsView: View {
     let server: [String: String]
     @State private var subscriptions: [[String: Any]] = []
-    @State private var loading = false
+    @State private var loading = true // it asks the server as it opens
     @State private var message: String?
     @State private var creating = false
 
@@ -64,12 +64,21 @@ struct MRTTSubscriptionCreateView: View {
     @State private var days = 30
     @State private var limit = 3
     /// Installed MRTT servers with an admin pin; the main one first.
-    @State private var nodes: [[String: String]] = []
+    @State private var nodes: [[String: String]]
     @State private var chosen: Set<String> = []
     @State private var accesses: [String: [String]] = [:]
     @State private var picked: [String: Set<String>] = [:]
     @State private var working = false
     @State private var error: String?
+
+    init(main: [String: String], done: @escaping () -> Void) {
+        self.main = main
+        self.done = done
+        let all = DeployStore.all().filter {
+            $0["kind"] == "mrtt" && $0["installed"] == "true" && ($0["adminPin"] ?? "").hasPrefix("sha256/")
+        }
+        _nodes = State(initialValue: all.filter { $0["id"] == main["id"] } + all.filter { $0["id"] != main["id"] })
+    }
 
     var body: some View {
         Form {
@@ -89,7 +98,7 @@ struct MRTTSubscriptionCreateView: View {
                     }
                     if isMain || chosen.contains(id) {
                         let list = accesses[id] ?? []
-                        if list.isEmpty { Text("Нет доступов: создайте их в «Доступы и устройства»").font(.caption).foregroundStyle(.secondary) }
+                        if accesses[id] == nil { ProgressView() } else if list.isEmpty { Text("Нет доступов: создайте их в «Доступы и устройства»").font(.caption).foregroundStyle(.secondary) }
                         ForEach(list, id: \.self) { password in
                             Toggle(password, isOn: Binding(get: { picked[id]?.contains(password) ?? false },
                                                            set: { on in
@@ -122,10 +131,6 @@ struct MRTTSubscriptionCreateView: View {
     }
 
     private func loadNodes() async {
-        let all = DeployStore.all().filter {
-            $0["kind"] == "mrtt" && $0["installed"] == "true" && ($0["adminPin"] ?? "").hasPrefix("sha256/")
-        }
-        nodes = all.filter { $0["id"] == main["id"] } + all.filter { $0["id"] != main["id"] }
         for node in nodes {
             let json = DeployStore.json(node)
             let (list, failure): ([String], String?) = await Task.detached {

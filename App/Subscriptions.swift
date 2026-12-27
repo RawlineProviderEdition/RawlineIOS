@@ -17,6 +17,14 @@ struct SubscriptionView: View {
     @State private var minutes = ""
     @State private var timeout = ""
 
+    init(sub: Subscription) {
+        _sub = State(initialValue: sub)
+        _read = State(initialValue: sub)
+        _url = State(initialValue: sub.url)
+        _minutes = State(initialValue: sub.updateMinutes.map(String.init) ?? "")
+        _timeout = State(initialValue: sub.timeoutSeconds.map(String.init) ?? "")
+    }
+
     private var servers: Int { store.db.profiles.filter { $0.group == sub.id.uuidString }.count }
 
     var body: some View {
@@ -119,7 +127,6 @@ struct SubscriptionView: View {
         .mobileForm()
         .navigationTitle(sub.name)
         .onAppear {
-            if read == nil { read = sub }
             url = sub.url
             minutes = sub.updateMinutes.map(String.init) ?? ""
             timeout = sub.timeoutSeconds.map(String.init) ?? ""

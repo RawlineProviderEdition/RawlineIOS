@@ -8,7 +8,7 @@ struct WdttPlusAdminView: View {
     @EnvironmentObject private var store: ProfileStore
     @State private var accesses: [[String: Any]] = []
     @State private var info: [String: Any] = [:]
-    @State private var loading = false
+    @State private var loading = true // it asks the server as it opens
     @State private var message: String?
     @State private var label = ""
     @State private var hashes = ""
@@ -165,10 +165,10 @@ struct WdttPlusAdminView: View {
 struct WdttPlusSettingsView: View {
     let server: [String: String]
     let info: [String: Any]
-    @State private var dns = ""
-    @State private var limit = 10
-    @State private var ports = ""
-    @State private var host = ""
+    @State private var dns: String
+    @State private var limit: Int
+    @State private var ports: String
+    @State private var host: String
     @State private var working = false
     @State private var message: String?
 
@@ -193,13 +193,16 @@ struct WdttPlusSettingsView: View {
         }
         .mobileForm()
         .navigationTitle("Настройки сервера")
-        .onAppear {
-            dns = (info["dns"] as? String) ?? ((info["dns"] as? [String])?.joined(separator: ",") ?? "")
-            limit = (info["limit"] as? Int) ?? (info["max_clients"] as? Int) ?? 10
-            ports = info["default_ports"] as? String ?? "56000,56001,9000"
-            let ip = info["public_ip"] as? String ?? ""
-            host = ip == "auto" ? "" : ip
-        }
+    }
+
+    init(server: [String: String], info: [String: Any]) {
+        self.server = server
+        self.info = info
+        _dns = State(initialValue: (info["dns"] as? String) ?? ((info["dns"] as? [String])?.joined(separator: ",") ?? ""))
+        _limit = State(initialValue: (info["limit"] as? Int) ?? (info["max_clients"] as? Int) ?? 10)
+        _ports = State(initialValue: info["default_ports"] as? String ?? "56000,56001,9000")
+        let ip = info["public_ip"] as? String ?? ""
+        _host = State(initialValue: ip == "auto" ? "" : ip)
     }
 }
 

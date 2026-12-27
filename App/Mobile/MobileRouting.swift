@@ -299,7 +299,6 @@ struct QuickRuleView: View {
             }
         }
         .onChange(of: kind) { _ in problem = nil }
-        .onAppear { if rule.hasNoConditions { rule.action = "direct" } }
     }
 
     private func build(strict: Bool) -> RouteRuleModel? {

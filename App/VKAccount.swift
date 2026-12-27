@@ -65,7 +65,11 @@ final class VKAccountStore: ObservableObject {
         for n in available { try slot(n).reload() }
         let same = available.first { slot($0).session?.user == account.user }
         let nameless = wanted.flatMap { slot($0).session?.user.isEmpty == true ? $0 : nil }
-        guard let target = same ?? nameless ?? available.first(where: { slot($0).session == nil }) else {
+        let free = available.filter { slot($0).session == nil }
+        // The slot whose removed account the server still asks for, else one no server asks for: a new account must
+        // not take over the servers of a removed one.
+        let asked = VKAccountChoice.slots
+        guard let target = same ?? nameless ?? free.first(where: { $0 == wanted }) ?? free.first(where: { !asked.contains($0) }) ?? free.first else {
             throw VKError(String(localized: "Нет свободного места: удалите один из девяти аккаунтов"))
         }
         try slot(target).keep(account)
@@ -189,6 +193,16 @@ enum VKAccountChoice {
         UserDefaults.standard.set(all, forKey: key)
     }
 
+    /// The slots some server has chosen.
+    static var slots: Set<Int> { Set((UserDefaults.standard.dictionary(forKey: key) ?? [:]).values.compactMap { $0 as? Int }) }
+
+    /// The slot of a removed account for the servers that ran on it (TurnAccounts.remove).
+    static func keep(_ slot: Int, for profiles: [StoredProfile]) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        for profile in profiles { all[choiceKey(profile)] = slot }
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
     /// VK Teams guest calls instead of an account or hashes (slot 0).
     static func teams(for profile: StoredProfile) -> Bool { slot(for: profile) == 0 }
 
@@ -201,7 +215,8 @@ enum VKAccountChoice {
     static func account(for profile: StoredProfile) async throws -> [String: String] {
         if let n = slot(for: profile), n > 0 {
             let store = VKAccountStore.slot(n)
-            guard store.session != nil else { throw VKError("Аккаунт VK профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            try store.reload()
+            guard store.session != nil else { throw VKError(String(localized: "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → TURN аккаунт) или выберите там VK Teams")) }
             return try await store.freshAccount()
         }
         guard let first = VKAccountStore.linked.first else { throw VKError(VKAccountStore.missing) }

@@ -294,7 +294,7 @@ struct WarpView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: store.settings) { _ in store.saveSettings() }
         .onChange(of: effective) { _ in vpn.reload(store) }
-        .sheet(isPresented: $adding) { WarpAddView().environmentObject(store).mobileThemed() }
+        .sheet(isPresented: $adding) { WarpAddView(server: WarpView.currentServer(store)?.id).environmentObject(store).mobileThemed() }
         .background {
             // Each window on a view of its own: several on one view would leave only the last.
             Color.clear.sheet(item: $actions) { profile in
@@ -389,7 +389,8 @@ struct WarpAddView: View {
     @State private var group = ""
     @State private var asking = false
     @State private var finding: StoredProfile?
-    @State private var ready = false
+
+    init(server: UUID?) { _server = State(initialValue: server) }
 
     private var title: String {
         let typed = name.trimmingCharacters(in: .whitespaces)
@@ -472,11 +473,6 @@ struct WarpAddView: View {
                 // Only addresses that already opened a page are offered: the chosen one needs no second check.
                 WarpFinderView(profile: draft) { save($0) }.environmentObject(store).mobileThemed()
             }
-        }
-        .onAppear {
-            guard !ready else { return }
-            ready = true
-            server = WarpView.currentServer(store)?.id
         }
         .interactiveDismissDisabled(maker.running)
         .onDisappear { maker.cancel() }

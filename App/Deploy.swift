@@ -54,9 +54,16 @@ enum DeployStore {
     static func title(_ kind: String) -> String { kinds.first { $0.0 == kind }?.1 ?? kind }
 }
 
+/// The saved servers, read before the list's first frame.
+@MainActor
+private final class DeployList: ObservableObject {
+    @Published var servers = DeployStore.all()
+}
+
 struct DeployListView: View {
     @EnvironmentObject private var store: ProfileStore
-    @State private var servers: [[String: String]] = []
+    @StateObject private var list = DeployList()
+    private var servers: [[String: String]] { list.servers }
     @State private var created: [String: String]?
 
     var body: some View {
@@ -98,10 +105,11 @@ struct DeployListView: View {
             .environmentObject(store)
             .mobileThemed()
         }
+        // Back from a server's page.
         .onAppear(perform: reload)
     }
 
-    private func reload() { servers = DeployStore.all() }
+    private func reload() { list.servers = DeployStore.all() }
 }
 
 private struct IdentifiedServer: Identifiable, Hashable {
@@ -460,7 +468,7 @@ struct DeployRunView: View {
 struct FreeturnClientsView: View {
     let server: [String: String]
     @State private var clients: [[String: Any]] = []
-    @State private var loading = false
+    @State private var loading = true // it asks the server as it opens
     @State private var message: String?
     @State private var newName = ""
 
@@ -554,7 +562,7 @@ struct FreeturnClientsView: View {
 struct AdminAccessView: View {
     let server: [String: String]
     @State private var accesses: [[String: Any]] = []
-    @State private var loading = false
+    @State private var loading = true // it asks the server as it opens
     @State private var message: String?
     @State private var label = ""
     @State private var hashes = ""

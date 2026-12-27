@@ -72,7 +72,8 @@ enum TurnChoice: Hashable {
     }
 
     /// What the server will really run on. A profile that names no source of its own runs on Teams; one that
-    /// asks for an account takes the first added one, and Teams while there is none.
+    /// asks for an account takes the first added one, and Teams while there has never been one: the servers of a
+    /// removed account keep its slot (TurnAccounts.remove) and say so.
     @MainActor
     static func effective(_ profile: StoredProfile) -> TurnChoice {
         let choice = of(profile)
@@ -82,6 +83,16 @@ enum TurnChoice: Hashable {
         case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? .teams
         case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? .teams
         default: return .profile
+        }
+    }
+
+    /// The account chosen for a server is not on this device any more.
+    @MainActor
+    var isGone: Bool {
+        switch self {
+        case .profile, .teams: return false
+        case .first(let slot): return VKAccountStore.slot(slot).session == nil
+        case .second(let slot): return MAXAccountStore.shared.bindings[slot] == nil
         }
     }
 
@@ -115,6 +126,7 @@ struct TurnAccountSection: View {
             ForEach(second.linkedSlots, id: \.self) { slot in
                 row(.second(slot), title: second.title(slot), detail: second.detail(slot))
             }
+            if chosen.isGone { goneRow(chosen) }
             // The windows hang on this row alone: on the section they would hang on every row of it.
             Button { withAnimation(.easeInOut(duration: 0.2)) { unfolded.toggle() } } label: {
                 HStack {
@@ -149,7 +161,7 @@ struct TurnAccountSection: View {
                 }
             if unfolded {
                 ForEach([TurnService.first, .second]) { service in
-                    Button { if service == .second, !riskAccepted { warning = true } else { signIn(to: service) } } label: {
+                    Button { ask(service) } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: service.title)
@@ -177,9 +189,39 @@ struct TurnAccountSection: View {
         return TurnChoice.effective(profile)
     }
 
+    /// The server's account was removed: it runs on nothing until it signs in again or another one is chosen.
+    @ViewBuilder
+    private func goneRow(_ choice: TurnChoice) -> some View {
+        let service: TurnService = { if case .second = choice { return .second } else { return .first } }()
+        Button { ask(service) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: service.title)
+                    Text("Аккаунт отвязан. Нажмите, чтобы войти снова, или выберите VK Teams.").font(.footnote).foregroundStyle(Color.red)
+                }
+                Spacer(minLength: 8)
+                ChoiceMark(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isSelected)
+    }
+
+    private func ask(_ service: TurnService) {
+        if service == .second, !riskAccepted { warning = true } else { signIn(to: service) }
+    }
+
     private func signIn(to service: TurnService) {
         unfolded = false
-        signingIn = TurnSignIn(service: service)
+        // Back into the slot of this server's removed account: the other servers that ran on it work again, too.
+        var slot: Int?
+        switch chosen {
+        case .first(let gone) where service == .first && chosen.isGone: slot = gone
+        case .second(let gone) where service == .second && chosen.isGone: slot = gone
+        default: break
+        }
+        signingIn = TurnSignIn(service: service, slot: slot)
     }
 
     private func choose(_ choice: TurnChoice) {
@@ -223,8 +265,22 @@ enum TurnAccounts {
     static func remove(_ choice: TurnChoice) {
         switch choice {
         case .profile, .teams: break
-        case .first(let slot): AccountEvents.shared.removed(VKAccountStore.slot(slot).unlink())
-        case .second(let slot): AccountEvents.shared.removed(MAXAccountStore.shared.unlink(slot: slot))
+        case .first(let slot):
+            let done = VKAccountStore.slot(slot).unlink()
+            if done, VKAccountStore.linked.isEmpty { VKAccountChoice.keep(slot, for: following("vk")) }
+            AccountEvents.shared.removed(done)
+        case .second(let slot):
+            let done = MAXAccountStore.shared.unlink(slot: slot)
+            if done, MAXAccountStore.shared.linkedSlots.isEmpty { MAXAccountChoice.keep(slot, for: following("max")) }
+            AccountEvents.shared.removed(done)
+        }
+    }
+
+    /// The servers that ran on the first account of a service without having chosen it. The last one is gone: they
+    /// keep its slot, or they would go on over Teams without a word.
+    private static func following(_ account: String) -> [StoredProfile] {
+        ProfileStore.shared.db.profiles.filter {
+            !$0.isGroup && TurnChoice.types.contains($0.type) && TurnChoice.of($0) == .profile && TurnChoice.own($0) == account
         }
     }
 }
@@ -344,6 +400,11 @@ struct TurnChoiceSheet: View {
         list.append((TurnService.teams.title, .teams))
         list += VKAccountStore.linked.map { ($0.title, .first($0.slot)) }
         list += MAXAccountStore.shared.linkedSlots.map { (MAXAccountStore.shared.title($0), .second($0)) }
+        let chosen = TurnChoice.effective(profile)
+        if chosen.isGone {
+            let service: TurnService = { if case .second = chosen { return .second } else { return .first } }()
+            list.append((String(localized: "\(service.title): аккаунт отвязан"), chosen))
+        }
         return list
     }
 }

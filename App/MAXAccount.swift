@@ -34,7 +34,11 @@ final class MAXAccountStore: ObservableObject {
     /// The first bound account (what a profile without its own choice runs on).
     var binding: Binding? { Self.slots.lazy.compactMap { self.bindings[$0] }.first }
     var linkedSlots: [Int] { Self.slots.filter { bindings[$0] != nil } }
-    var freeSlot: Int? { Self.slots.first { bindings[$0] == nil } }
+    /// For a new account: rather one no server asks for, or it would take over the servers of a removed account.
+    var freeSlot: Int? {
+        let free = Self.slots.filter { bindings[$0] == nil }, asked = MAXAccountChoice.slots
+        return free.first { !asked.contains($0) } ?? free.first
+    }
 
     init() {
         for slot in Self.slots { bindings[slot] = Self.read(Self.account(slot)) }
@@ -104,7 +108,7 @@ final class MAXAccountStore: ObservableObject {
         try reload()
         let wanted = slot ?? linkedSlots.first
         if let slot {
-            guard bindings[slot] != nil else { throw VKError("Аккаунт MAX профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            guard bindings[slot] != nil else { throw VKError(String(localized: "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → TURN аккаунт) или выберите там VK Teams")) }
         }
         guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
         let key = chosen.renewKey ?? MaxRenewal.newKey()
@@ -166,6 +170,15 @@ enum MAXAccountChoice {
     static func set(_ slot: Int?, for profile: StoredProfile) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
         all[profile.link ?? profile.id.uuidString] = slot
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    /// VKAccountChoice.slots and keep.
+    static var slots: Set<Int> { Set((UserDefaults.standard.dictionary(forKey: key) ?? [:]).values.compactMap { $0 as? Int }) }
+
+    static func keep(_ slot: Int, for profiles: [StoredProfile]) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        for profile in profiles { all[profile.link ?? profile.id.uuidString] = slot }
         UserDefaults.standard.set(all, forKey: key)
     }
 }

@@ -4,8 +4,13 @@ import SwiftUI
 /// RawlineMobile's hash check: each VK hash of a qWDTT / WDTT Plus profile asked for TURN, with a verdict.
 struct HashCheckView: View {
     let profile: StoredProfile
-    @StateObject private var model = HashCheckModel()
+    @StateObject private var model: HashCheckModel
     @Environment(\.dismiss) private var dismiss
+
+    init(profile: StoredProfile) {
+        self.profile = profile
+        _model = StateObject(wrappedValue: HashCheckModel(profile))
+    }
 
     var body: some View {
         NavigationStack {
@@ -47,13 +52,18 @@ final class HashCheckModel: ObservableObject {
     @Published var error: String?
     private var callback: HashCallback?
 
+    /// Its rows are there before the check starts.
+    init(_ profile: StoredProfile) { rows = Self.waiting(RliosProfileHashes(profile.json)) }
+
+    private static func waiting(_ hashes: String) -> [Row] { Array(repeating: Row(), count: hashes.split(separator: ",").count) }
+
     func start(_ profile: StoredProfile) {
         let hashes = RliosProfileHashes(profile.json)
         guard !hashes.isEmpty else {
             error = "В профиле нет хешей VK"
             return
         }
-        rows = Array(repeating: Row(), count: hashes.split(separator: ",").count)
+        rows = Self.waiting(hashes)
         error = nil
         running = true
         let callback = HashCallback(model: self)
