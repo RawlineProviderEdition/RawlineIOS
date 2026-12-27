@@ -11,6 +11,17 @@ executors:
     resource_class: m4pro.medium
 
 commands:
+  checkout-public:
+    steps:
+      - run:
+          name: Checkout repository over HTTPS
+          command: |
+            set -euo pipefail
+            git init -q .
+            git remote add origin "https://github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git"
+            git fetch -q --depth 1 origin "${CIRCLE_SHA1}"
+            git checkout -q --detach FETCH_HEAD
+            git rev-parse --short=7 HEAD
   install-go-linux:
     steps:
       - run:
@@ -58,7 +69,7 @@ jobs:
   go-test:
     executor: linux-go
     steps:
-      - checkout
+      - checkout-public
       - install-go-linux
       - run:
           name: Go format, vet (linux + darwin/arm64), and unit tests
@@ -73,7 +84,7 @@ jobs:
   build-core:
     executor: mac-m4pro
     steps:
-      - checkout
+      - checkout-public
       - run:
           name: Compute RawlineCore cache key
           command: |
@@ -124,7 +135,7 @@ jobs:
   build-aivpn:
     executor: mac-m4pro
     steps:
-      - checkout
+      - checkout-public
       - run:
           name: Compute AivpnCore cache key
           command: |
@@ -159,7 +170,7 @@ jobs:
       lib:
         type: string
     steps:
-      - checkout
+      - checkout-public
       - run:
           name: Compute Rust transport cache key
           command: |
@@ -203,7 +214,7 @@ jobs:
   build-app:
     executor: mac-m4pro
     steps:
-      - checkout
+      - checkout-public
       - attach_workspace:
           at: .
       - run:
