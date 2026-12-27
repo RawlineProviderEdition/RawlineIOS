@@ -3250,6 +3250,46 @@
           }
         }
       }
+    },
+    "Некорректная подписка MRTT": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damaged MRTT subscription"
+          }
+        }
+      }
+    },
+    "Серверов в ссылке: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servers in the link: %lld"
+          }
+        }
+      }
+    },
+    "Добавить как подписку": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add as a subscription"
+          }
+        }
+      }
+    },
+    "Добавить в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to “%@”"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

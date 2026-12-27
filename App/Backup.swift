@@ -89,7 +89,8 @@ extension ProfileStore {
         }
         for (order, group) in groups.enumerated() {
             let members = "[" + group.members.map(String.init).joined(separator: ",") + "]"
-            exec("INSERT INTO groups (id, name, url, profiles_json) VALUES (?, ?, ?, ?)", [group.id, group.name, group.url, members])
+            exec("INSERT INTO groups (id, skip_auto_update, name, url, profiles_json) VALUES (?, ?, ?, ?, ?)",
+                 [group.id, group.url.map(RliosIsInlineSubscription) == true ? 1 : 0, group.name, group.url, members])
             exec("INSERT INTO groups_order (group_id, display_order) VALUES (?, ?)", [group.id, Int64(order)])
         }
         exec("INSERT INTO entity_ids (profile_last_id, group_last_id, route_profile_last_id, otp_profile_last_id) VALUES (?, ?, 0, 0)",
@@ -208,8 +209,15 @@ extension ProfileStore {
         var subscriptions: [Int64: Subscription] = [:]
         rows("SELECT id, name, url FROM groups") { stmt in
             let url = text(stmt, 2).trimmingCharacters(in: .whitespaces)
-            guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
             let name = text(stmt, 1)
+            // An address that carries its servers: nothing to fetch on a schedule.
+            if RliosIsInlineSubscription(url) {
+                let title = name.isEmpty ? "MRTT" : name
+                subscriptions[sqlite3_column_int64(stmt, 0)] = db.subscriptions.first { $0.url == url }
+                    ?? Subscription(name: title, url: url, autoUpdate: false)
+                return
+            }
+            guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
             // A subscription already here keeps its own id, so the backup's servers join it rather than a
             // copy that is then left out (which orphaned them).
             subscriptions[sqlite3_column_int64(stmt, 0)] = db.subscriptions.first { $0.url == url }

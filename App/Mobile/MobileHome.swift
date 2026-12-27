@@ -157,6 +157,7 @@ struct MobileHomeView: View {
         }
         // On the whole stack, not on this screen in it: they come up on the screens opened from here as well.
         .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
+        .sheet(item: $store.offeredSet) { ServerSetView(set: $0).environmentObject(store).mobileThemed() }
         .overlay(alignment: .bottom) { toast }
     }
 

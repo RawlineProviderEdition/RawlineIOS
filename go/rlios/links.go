@@ -73,8 +73,12 @@ func parseText(text string) ([]Profile, error) {
 		return nil, errors.New("empty input")
 	}
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
-		if profiles, err := parseJSON(text); err == nil {
+		profiles, err := parseJSON(text)
+		if err == nil {
 			return profiles, nil
+		}
+		if unread := (errLinkList{}); errors.As(err, &unread) {
+			return nil, err
 		}
 	}
 	if looksLikeOvpn(text) {
@@ -101,6 +105,9 @@ func parseText(text string) ([]Profile, error) {
 			text = decoded
 		}
 	}
+	if subs := findMrttSubs(text); subs != nil {
+		text = strings.Join(subs, "\n")
+	}
 	var profiles []Profile
 	var failures []string
 	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {
@@ -110,6 +117,14 @@ func parseText(text string) ([]Profile, error) {
 		}
 		if isAddLink(line) {
 			list, err := parseAddLink(line)
+			if err != nil {
+				failures = append(failures, err.Error())
+			}
+			profiles = append(profiles, list...)
+			continue
+		}
+		if len(line) > len(mrttSubScheme) && strings.EqualFold(line[:len(mrttSubScheme)], mrttSubScheme) {
+			_, list, err := parseMrttSub(line)
 			if err != nil {
 				failures = append(failures, err.Error())
 			}
@@ -1267,6 +1282,13 @@ func parseJSON(text string) ([]Profile, error) {
 	var raw any
 	if err := json.Unmarshal([]byte(text), &raw); err != nil {
 		return nil, err
+	}
+	if links := linkList(raw); links != nil {
+		list, err := parseText(strings.Join(links, "\n"))
+		if err != nil {
+			return nil, errLinkList{err}
+		}
+		return list, nil
 	}
 	var items []any
 	switch v := raw.(type) {

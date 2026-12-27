@@ -117,7 +117,7 @@ targets:
         NSPhotoLibraryUsageDescription: Доступ к фото нужен, чтобы прочитать QR-код с настройками сервера.
         CFBundleURLTypes:
           - CFBundleURLName: app.rawline.ios.import
-            CFBundleURLSchemes: [rawline]
+            CFBundleURLSchemes: [rawline, mrttsub]
         # A plain .json only offers Rawline (Alternate), so the user's other JSON files keep their usual app.
         CFBundleDocumentTypes:
           - CFBundleTypeName: JSON

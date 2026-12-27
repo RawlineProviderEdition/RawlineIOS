@@ -17,6 +17,17 @@ final class ProfileStore: ObservableObject {
         var home: Bool
     }
     @Published var revealed: Revealed?
+    /// A link with several servers, waiting for the user's choice of where they go.
+    struct ServerSet: Identifiable {
+        let id = UUID()
+        var link: String
+        /// The servers as the parser gave them.
+        var output: String
+        var name: String
+        var count: Int
+        var group: String
+    }
+    @Published var offeredSet: ServerSet?
     /// Last URL-test result per profile: milliseconds, or -1 for a failure.
     @Published private(set) var latency: [UUID: Int] = [:]
     @Published private(set) var testing = false
@@ -132,6 +143,13 @@ final class ProfileStore: ObservableObject {
             message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт")
             return
         }
+        // mrttsub:// links carry their servers in themselves: each becomes a subscription of its own, by the name it has.
+        let inline = InlineSubscription.find(trimmed)
+        if !inline.isEmpty {
+            for sub in inline where !sub.name.isEmpty { await addSubscription(url: sub.link, name: sub.name) }
+            if inline.contains(where: \.name.isEmpty) { message = InlineSubscription.damaged }
+            return
+        }
         // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.
         if RouteImports.isRouteLink(trimmed) {
             await RouteImports.shared.open(trimmed)
@@ -167,6 +185,22 @@ final class ProfileStore: ObservableObject {
             message = error.localizedDescription
             return
         }
+        // One rawline://add link with several servers: a subscription of its own or this group, as the user says.
+        if RliosIsInlineSubscription(trimmed) {
+            let servers = StoredProfile.fromParserOutput(output, group: nil)
+            if servers.count > 1 {
+                // The menu or the window it was asked from is still closing, and a sheet asked for meanwhile never opens.
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                let group = db.subscriptions.first { $0.id.uuidString == importGroup }?.name ?? String(localized: "Список серверов")
+                offeredSet = ServerSet(link: trimmed, output: output, name: servers[0].name, count: servers.count, group: group)
+                return
+            }
+        }
+        addServers(output)
+    }
+
+    /// Servers read from a link or a text, into the group open on the home screen.
+    func addServers(_ output: String) {
         let place = db.subscriptions.contains { $0.id.uuidString == importGroup } ? importGroup : nil
         var added = StoredProfile.fromParserOutput(output, group: place)
         if place != nil { for i in added.indices { added[i].local = true } }
@@ -254,6 +288,8 @@ final class ProfileStore: ObservableObject {
         }
         var sub = Subscription(name: name ?? URL(string: url)?.host ?? url, url: url)
         if hidden { sub.hidden = true }
+        // Such a link says the same every time: nothing to fetch on a schedule.
+        if RliosIsInlineSubscription(url) { sub.autoUpdate = false }
         db.subscriptions.append(sub)
         persist()
         // Its window opens at once and fills when the servers have come.
@@ -269,14 +305,18 @@ final class ProfileStore: ObservableObject {
     /// HWID headers when enabled, Happ's encrypted responses, the provider's metadata, routing and name filters.
     /// Goes through the tunnel when the VPN is on.
     func update(_ sub: Subscription) async {
-        guard let url = URL(string: sub.url), !updating.contains(sub.id) else { return }
+        let inline = RliosIsInlineSubscription(sub.url)
+        guard let url = inline ? URL(fileURLWithPath: "/") : URL(string: sub.url), !updating.contains(sub.id) else { return }
         updating.insert(sub.id)
         defer { updating.remove(sub.id) }
         do {
-            let (body, headers, finalURL) = try await Self.fetch(url, hwid: settings.subscriptionHWID,
-                                                                  timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
-                                                                  userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent,
-                                                                  insecure: sub.allowInsecureRequests == true)
+            // A link that carries its servers is its own content: read again, without the network.
+            if inline, !RliosReadsInlineSubscription(sub.url) { throw InlineSubscription.Damaged() }
+            let (body, headers, finalURL): (String, [String: String], String) = try await inline ? (sub.url, [:], "")
+                : Self.fetch(url, hwid: settings.subscriptionHWID,
+                             timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
+                             userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent,
+                             insecure: sub.allowInsecureRequests == true)
             var error: NSError?
             let headerJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: headers)) ?? Data("{}".utf8), as: UTF8.self)
             let tag = headers.first { $0.key.caseInsensitiveCompare("Encrypt-Tag") == .orderedSame }?.value ?? ""
