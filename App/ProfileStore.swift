@@ -58,7 +58,7 @@ final class ProfileStore: ObservableObject {
             let fresh = VPNSettings.load()
             if !VPNSettings.unreadable {
                 settingsUnread = false
-                settings = fresh
+                settings = ManagedRuntimePolicy.enforceProviderSettings(fresh)
             }
         }
         guard unread else { return }

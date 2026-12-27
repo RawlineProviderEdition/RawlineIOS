@@ -219,31 +219,8 @@ struct LogSearchSheet: View {
     @State var problems: Bool
     let apply: (String, Bool, Bool) -> Void
 
-    private var isManagedProfile: Bool {
-        guard let original else { return false }
-        return !SubscriptionAccessPolicy.canEditServerConfig(
-            SubscriptionAccessPolicy.subscription(for: original, in: store.db.subscriptions)
-        )
-    }
-
     var body: some View {
         NavigationStack {
-            if isManagedProfile {
-                VStack(spacing: 12) {
-                    Image(systemName: "lock.shield").font(.system(size: 36)).foregroundStyle(palette.muted)
-                    Text("Управляется провайдером").font(.geologica(17, .bold))
-                    Text("Просмотр и редактирование конфигурации серверов этой подписки запрещены политикой провайдера.")
-                        .font(.geologica(14)).foregroundStyle(palette.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle("Конфигурация профиля")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: { Image(systemName: "xmark") }
-                    }
-                }
-            } else {
             Form {
                 TextField("Что найти", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -332,8 +309,31 @@ struct ProfileEditorView: View {
         return NativeForms.kind(of: object, native: native) != nil || ProtocolForms.screen(for: object) != nil
     }
 
+    private var isManagedProfile: Bool {
+        guard let original else { return false }
+        return !SubscriptionAccessPolicy.canEditServerConfig(
+            SubscriptionAccessPolicy.subscription(for: original, in: store.db.subscriptions)
+        )
+    }
+
     var body: some View {
         NavigationStack {
+            if isManagedProfile {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.shield").font(.system(size: 36)).foregroundStyle(palette.muted)
+                    Text("Управляется провайдером").font(.geologica(17, .bold))
+                    Text("Просмотр и редактирование конфигурации серверов этой подписки запрещены политикой провайдера.")
+                        .font(.geologica(14)).foregroundStyle(palette.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("Конфигурация профиля")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                    }
+                }
+            } else {
             Form {
                 Section {
                     PrefTextRow(title: "Имя профиля", value: $name)

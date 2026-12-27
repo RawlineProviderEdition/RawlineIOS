@@ -96,8 +96,12 @@ enum ManagedSubscriptionPolicy {
     /// Removes raw URLs (especially a managed subscription URL) from user-facing or logged error strings.
     static func sanitizeErrorMessage(_ text: String, managedURL: String = "") -> String {
         var out = text
-        if !managedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            out = out.replacingOccurrences(of: managedURL, with: "[redacted]")
+        let trimmed = managedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            out = out.replacingOccurrences(of: trimmed, with: "[redacted]")
+            if let host = URL(string: trimmed)?.host, !host.isEmpty {
+                out = out.replacingOccurrences(of: host, with: "[redacted-host]")
+            }
         }
         out = out.replacingOccurrences(
             of: #"[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>]+"#,
@@ -158,6 +162,25 @@ enum SubscriptionAccessPolicy {
 
     static func canIncludeInBackup(_ subscription: Subscription?) -> Bool {
         !isManaged(subscription)
+    }
+
+    static func canEditProfile(_ profile: StoredProfile?, in subscriptions: [Subscription]) -> Bool {
+        canEditServerConfig(subscription(for: profile, in: subscriptions))
+    }
+
+    static func canShareOrExportProfile(_ profile: StoredProfile?, in subscriptions: [Subscription]) -> Bool {
+        let sub = subscription(for: profile, in: subscriptions)
+        return canCopyOrShareServer(sub) && canExportServerConfig(sub)
+    }
+
+    static func canMoveProfile(
+        _ profile: StoredProfile?,
+        toGroup targetGroupID: String?,
+        in subscriptions: [Subscription]
+    ) -> Bool {
+        let source = subscription(for: profile, in: subscriptions)
+        let target = targetGroupID.flatMap { gid in subscriptions.first { $0.id.uuidString == gid } }
+        return canMoveProfileBetweenGroups(source: source, target: target)
     }
 
     static func shouldForceLogRedaction(subscriptions: [Subscription]) -> Bool {
@@ -290,7 +313,12 @@ struct ManagedLedger: Codable, Equatable {
 
     func save(to file: URL = AppGroup.managedLedgerFile) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #if os(iOS)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
+        try? data.write(to: file, options: options)
     }
 
     func contains(id: UUID, url: String) -> Bool {

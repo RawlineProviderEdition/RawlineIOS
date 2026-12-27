@@ -185,7 +185,12 @@ struct ProfileDatabase: Codable {
     func save() throws {
         ManagedLedger.sync(subscriptions: subscriptions)
         let data = try JSONEncoder().encode(self)
-        try data.write(to: AppGroup.profilesFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #if os(iOS)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
+        try data.write(to: AppGroup.profilesFile, options: options)
     }
 }
 

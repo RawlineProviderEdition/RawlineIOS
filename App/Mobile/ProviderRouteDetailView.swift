@@ -41,15 +41,21 @@ struct ProviderRouteDetailView: View {
             case ruleSet = "rule_set"
         }
 
-        var summaryLines: [(label: String, items: [String])] {
-            var out: [(String, [String])] = []
-            if let v = ruleSet, !v.isEmpty { out.append((String(localized: "Списки"), v)) }
-            if let v = domain, !v.isEmpty { out.append((String(localized: "Домены"), v)) }
-            if let v = domainSuffix, !v.isEmpty { out.append((String(localized: "Суффиксы"), v)) }
-            if let v = domainKeyword, !v.isEmpty { out.append((String(localized: "Ключевые слова"), v)) }
-            if let v = domainRegex, !v.isEmpty { out.append((String(localized: "Регулярные выражения"), v)) }
-            if let v = ipCIDR, !v.isEmpty { out.append((String(localized: "IP / подсети"), v)) }
-            if ipIsPrivate == true { out.append((String(localized: "IP"), [String(localized: "Локальные адреса")])) }
+        struct SummaryLine: Identifiable {
+            var id: String { label }
+            let label: String
+            let items: [String]
+        }
+
+        var summaryLines: [SummaryLine] {
+            var out: [SummaryLine] = []
+            if let v = ruleSet, !v.isEmpty { out.append(SummaryLine(label: String(localized: "Списки"), items: v)) }
+            if let v = domain, !v.isEmpty { out.append(SummaryLine(label: String(localized: "Домены"), items: v)) }
+            if let v = domainSuffix, !v.isEmpty { out.append(SummaryLine(label: String(localized: "Суффиксы"), items: v)) }
+            if let v = domainKeyword, !v.isEmpty { out.append(SummaryLine(label: String(localized: "Ключевые слова"), items: v)) }
+            if let v = domainRegex, !v.isEmpty { out.append(SummaryLine(label: String(localized: "Регулярные выражения"), items: v)) }
+            if let v = ipCIDR, !v.isEmpty { out.append(SummaryLine(label: String(localized: "IP / подсети"), items: v)) }
+            if ipIsPrivate == true { out.append(SummaryLine(label: String(localized: "IP"), items: [String(localized: "Локальные адреса")])) }
             return out
         }
     }
@@ -117,7 +123,7 @@ struct ProviderRouteDetailView: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                 }
-                                ForEach(rule.summaryLines, id: \.label) { entry in
+                                ForEach(rule.summaryLines) { entry in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(entry.label)
                                             .font(.caption)
