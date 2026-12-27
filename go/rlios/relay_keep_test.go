@@ -65,12 +65,12 @@ func TestOlcRates(t *testing.T) {
 	if err != nil || p.Carrier["options"].(map[string]any)["fps"] != "45" {
 		t.Fatal(err, p.Carrier)
 	}
-	if err := SetRelayImportDefaults(`{"olcrtc":{"vp8-fps":60,"dns":"1.1.1.1:53"}}`); err != nil {
+	if err := SetRelayImportDefaults(`{"olcrtc":{"vp8-fps":45,"dns":"1.1.1.1:53"}}`); err != nil {
 		t.Fatal(err)
 	}
 	defer SetRelayImportDefaults("")
 	p, err = parseOlcRTC("olcrtc://jitsi?vp8channel@https://meet.example/room#" + key)
-	if err != nil || p.Carrier["dns"] != "1.1.1.1:53" || p.Carrier["options"].(map[string]any)["vp8-fps"] != "60" {
+	if err != nil || p.Carrier["dns"] != "1.1.1.1:53" || p.Carrier["options"].(map[string]any)["vp8-fps"] != "45" {
 		t.Fatal(err, p.Carrier)
 	}
 }

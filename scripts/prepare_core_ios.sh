@@ -82,7 +82,7 @@ while read -r name url commit dir; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
-olcrtc https://github.com/ghostlane-project/olcrtc.git e46307cedc67d3236aba3da3e521dc04f4cabd81
+olcrtc https://github.com/ghostlane-project/olcrtc.git d79316302c56a0515504f28225afb4221bb8a44d
 openflux https://github.com/p1neappleXpress/OpenFlux.git 0a4e645da6b38efea019ed92c7b46e4b17634d1b
 openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d87530226243cf86030225a0e
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6

@@ -17,8 +17,9 @@ import (
 // it as JSON for WarpProfileJSON: one registration serves every attempt to connect with it. optionsJSON is a
 // WarpRegistration. The request goes only the chosen way: through serverJSON (a Profile), which runs here as in its ping,
 // or with "" directly, past a running VPN. Blocks for 10 s and 10 s more for each host: call it off the main thread.
-// StopWarpTest ends the wait for a native transport's turn and its start.
+// StopWarpTest ends it at any point.
 func RegisterWarpIdentity(tunnel, optionsJSON, serverJSON, settingsJSON string) (string, error) {
+	test := warpTests.begin()
 	var options WarpRegistration
 	if optionsJSON != "" {
 		if err := json.Unmarshal([]byte(optionsJSON), &options); err != nil {
@@ -30,6 +31,7 @@ func RegisterWarpIdentity(tunnel, optionsJSON, serverJSON, settingsJSON string) 
 		_ = json.Unmarshal([]byte(settingsJSON), &settings)
 	}
 	request := &mobile.WarpRegisterRequest{TunnelType: tunnel}
+	defer context.AfterFunc(test.ctx, request.Cancel)()
 	for _, host := range options.hosts() {
 		request.AddAPIHost(host)
 	}
@@ -63,21 +65,21 @@ func RegisterWarpIdentity(tunnel, optionsJSON, serverJSON, settingsJSON string) 
 	if err != nil {
 		return "", err
 	}
-	test := &mobile.TestRequest{CoreConfig: string(core)}
+	server := &mobile.TestRequest{CoreConfig: string(core)}
 	if run.Xray != nil {
 		xray, err := json.Marshal(run.Xray)
 		if err != nil {
 			return "", err
 		}
-		test.NeedXray, test.XrayConfig, test.XrayOutboundDNSStrategy = true, string(xray), run.XrayDNSStrategy
+		server.NeedXray, server.XrayConfig, server.XrayOutboundDNSStrategy = true, string(xray), run.XrayDNSStrategy
 	}
-	test.AddOutboundTag(tag)
-	stop, err := startNativeProbes(warpTests.begin(), run.Carriers)
+	server.AddOutboundTag(tag)
+	stop, err := startNativeProbes(test, run.Carriers)
 	if err != nil {
 		return "", err
 	}
 	defer stop()
-	return warpIdentityJSON(mobile.WarpRegisterThrough(nil, test, request))
+	return warpIdentityJSON(mobile.WarpRegisterThrough(nil, server, request))
 }
 
 // answersAreFake: the system resolver asks a running tunnel that gives out fake addresses, of no use past it.
