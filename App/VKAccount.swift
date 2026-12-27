@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A VK account in one of the account lab's nine slots: the calls token and the device id, in the
 /// Keychain. An account comes from the sign-in in a server's settings (TurnAccountSection), whose web session renews
-/// the token before each launch, or from an imported accounts profile (AccountTransfer, docs/accounts-import.md);
+/// the token before each launch; one that an older version imported has a token alone, which serves while it lasts.
 /// MRTT, qWDTT, CSQTT, WDTT Plus and FreeTurn profiles that run on an account get its token when the app connects.
 @MainActor
 final class VKAccountStore: ObservableObject {
@@ -43,7 +43,7 @@ final class VKAccountStore: ObservableObject {
         var expires: Date
         var user: String
         var deviceID: String
-        /// The web session of an account signed in here; an imported one has only its token.
+        /// The web session of an account signed in here; one imported by an older version has only its token.
         var cookies: [VKWebSession.Cookie]?
         var agent: String?
         var name: String?
@@ -92,20 +92,6 @@ final class VKAccountStore: ObservableObject {
         guard status != errSecItemNotFound else { return }
         guard status == errSecSuccess else { throw VKError(String(localized: "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.")) }
         if let saved = Self.read(account) { session = saved }
-    }
-
-    /// A token from an imported accounts profile; without a lifetime it is kept a year (a long-lived token).
-    func importSession(token: String, user: String, deviceID: String?, expires: Date?) throws {
-        let device = deviceID.flatMap { $0.isEmpty ? nil : $0 } ?? session?.deviceID ?? UUID().uuidString.lowercased()
-        let next = Session(token: token, expires: expires ?? Date().addingTimeInterval(365 * 86400), user: user, deviceID: device)
-        let status = Self.write(next, account)
-        guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
-        session = next
-    }
-
-    /// Puts back what an import that failed half way had replaced.
-    func restore(_ previous: Session?) {
-        if Self.write(previous, account) == errSecSuccess { session = previous }
     }
 
     /// Removes the account; false (and the account stays shown) when the Keychain refused, so it does not

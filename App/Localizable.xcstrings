@@ -341,16 +341,6 @@
         }
       }
     },
-    "Добавить аккаунт": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add account"
-          }
-        }
-      }
-    },
     "Добавлено профилей: %lld": {
       "localizations": {
         "en": {
@@ -597,16 +587,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not connect: %@"
-          }
-        }
-      }
-    },
-    "Сначала добавьте сервер, который работает через TURN. Затем откройте его: Изменить → Добавить TURN аккаунт.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a server that works through TURN first. Then open it: Edit → Add TURN account."
           }
         }
       }
@@ -2927,6 +2907,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: %lld removed by country; the other servers do not fit the filter either, but were kept"
+          }
+        }
+      }
+    },
+    "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account profiles are no longer supported. Sign in to the account in the server’s settings: Edit → Add TURN account"
           }
         }
       }

@@ -6,7 +6,7 @@ import WebKit
 
 /// MAX accounts (RawlineMobile's MaxAccount): the web client's token, the group the calls are made in, the
 /// session's device and the client's user agent, in the Keychain. They come from the sign-in in a server's
-/// settings (TurnAccountSection) or an imported accounts profile (AccountTransfer, docs/accounts-import.md);
+/// settings (TurnAccountSection), or an older version imported them;
 /// profiles that run on MAX get it when the app connects.
 @MainActor
 final class MAXAccountStore: ObservableObject {
@@ -17,8 +17,6 @@ final class MAXAccountStore: ObservableObject {
         var group: String
         var device: String
         var userAgent: [String: String]
-        /// Signed in here, not imported: its session stays on this device.
-        var signedIn: Bool?
         /// The key of the file where the tunnel leaves a session the service renewed (MaxRenewal).
         var renewKey: String?
     }
@@ -256,7 +254,7 @@ struct MAXWebView: UIViewRepresentable {
                 "screen": page["screen"] as? String ?? "", "timezone": page["zone"] as? String ?? "",
             ]
             parent.status = nil
-            parent.finished(MAXAccountStore.Binding(token: token, group: group, device: device, userAgent: agent, signedIn: true))
+            parent.finished(MAXAccountStore.Binding(token: token, group: group, device: device, userAgent: agent))
         }
 
         static let readPage = """

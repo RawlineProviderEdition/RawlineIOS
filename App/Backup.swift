@@ -290,7 +290,7 @@ extension View {
     }
 }
 
-/// Files that come in or go out through the temporary folder: backups, account profiles, logs.
+/// Files that come in or go out through the temporary folder: backups, logs.
 enum TransferFile {
     /// Exports hold keys and tokens. Sharing may still read the file after the sheet closes, so it goes an hour
     /// later, the next time the app comes forward.

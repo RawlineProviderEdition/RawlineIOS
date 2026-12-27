@@ -127,9 +127,9 @@ final class ProfileStore: ObservableObject {
     /// subscription URL is added as a subscription and fetched.
     func importText(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An accounts profile is imported only where accounts are added: in a server's settings.
-        if trimmed.hasPrefix("{"), trimmed.contains("\"rawline_accounts\"") {
-            message = "Это профиль аккаунтов VK и MAX: импортируйте его в настройках сервера: Изменить → Добавить TURN аккаунт"
+        // The accounts profile of older versions holds tokens: it is no server, and no error may quote it.
+        if trimmed.contains("rawline_accounts") {
+            message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт")
             return
         }
         // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.

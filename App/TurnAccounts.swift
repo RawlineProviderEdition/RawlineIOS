@@ -127,7 +127,7 @@ enum TurnChoice: Hashable {
 /// «TURN аккаунт» in a server's settings: what it runs on, and the one place accounts are added.
 struct TurnAccountSection: View {
     let profile: StoredProfile
-    @ObservedObject private var inbox = AccountImportInbox.shared
+    @ObservedObject private var events = AccountEvents.shared
     @ObservedObject private var second = MAXAccountStore.shared
     @State private var tick = 0
     @State private var adding = false
@@ -170,7 +170,7 @@ struct TurnAccountSection: View {
         .mobileRow()
     }
 
-    /// Read anew after every choice (tick) and every change of the accounts (inbox).
+    /// Read anew after every choice (tick) and every change of the accounts (events).
     private var chosen: TurnChoice {
         _ = tick
         return TurnChoice.effective(profile)
@@ -217,8 +217,8 @@ enum TurnAccounts {
     static func remove(_ choice: TurnChoice) {
         switch choice {
         case .profile, .teams: break
-        case .first(let slot): AccountImportInbox.shared.removed(VKAccountStore.slot(slot).unlink())
-        case .second(let slot): AccountImportInbox.shared.removed(MAXAccountStore.shared.unlink(slot: slot))
+        case .first(let slot): AccountEvents.shared.removed(VKAccountStore.slot(slot).unlink())
+        case .second(let slot): AccountEvents.shared.removed(MAXAccountStore.shared.unlink(slot: slot))
         }
     }
 }
@@ -234,13 +234,10 @@ struct TurnSignIn: Identifiable, Hashable {
 struct AddTurnAccountView: View {
     let done: (TurnChoice) -> Void
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var inbox = AccountImportInbox.shared
     @State private var query = ""
     @State private var signIn: TurnSignIn?
     @State private var warning = false
-    @State private var importing = false
-    @State private var scanning = false
-    @State private var before: Int?
+    @State private var opened = false
     @FocusState private var typing: Bool
     @AppStorage("max-risk-accepted") private var riskAccepted = false
 
@@ -270,16 +267,6 @@ struct AddTurnAccountView: View {
                 } footer: {
                     Text("Начните вводить название или вставьте ссылку сервиса: поддерживаемый появится в списке.")
                 }.mobileRow()
-                Section {
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let text = strings.first else { return }
-                        Task { @MainActor in inbox.offer(text, fromClipboard: true) }
-                    }
-                    Button { scanning = true } label: { Label("Сканировать QR", systemImage: "qrcode.viewfinder") }
-                    Button { importing = true } label: { Label("Импорт из файла", systemImage: "square.and.arrow.down") }
-                } header: {
-                    Text("Готовый профиль аккаунтов")
-                }.mobileRow()
             }
             .mobileForm()
             .navigationTitle("Добавить TURN аккаунт")
@@ -296,25 +283,9 @@ struct AddTurnAccountView: View {
             } message: {
                 Text("Туннель создаёт звонок в вашей группе неофициальными методами веб-клиента. Это нарушает правила сервиса и может привести к ограничению аккаунта. Используйте второстепенный.")
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.rawlineAccounts, .json, .plainText, .data]) { picked in
-                guard case .success(let url) = picked else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                do { inbox.offer(try TransferFile.text(url, limit: 1 << 20), delay: 0.4) }
-                catch { inbox.tell(error.localizedDescription, delay: 0.4) }
-            }
-            .sheet(isPresented: $scanning) {
-                QRScannerView { code in
-                    scanning = false
-                    // After the camera's sheet is gone, so the question has a screen to show on.
-                    inbox.offer(code, delay: 0.6)
-                }
-            }
             .onAppear {
-                if before == nil { before = inbox.revision; typing = true }
+                if !opened { opened = true; typing = true }
             }
-            // An imported account shows in the server's list behind this window.
-            .onReceive(inbox.$revision) { revision in if let before, revision != before { dismiss() } }
         }
     }
 
@@ -402,7 +373,7 @@ struct TurnSignInPage: View {
         }
         do {
             let slot = try VKAccountStore.save(account, replacing: signIn.slot)
-            AccountImportInbox.shared.changed()
+            AccountEvents.shared.changed()
             done(.first(slot))
             return true
         } catch {
@@ -419,7 +390,7 @@ struct TurnSignInPage: View {
             try store.reload()
             guard let slot = signIn.slot ?? store.freeSlot else { throw VKError(String(localized: "Нет свободного места: удалите один из девяти аккаунтов")) }
             try store.save(binding, slot: slot)
-            AccountImportInbox.shared.changed()
+            AccountEvents.shared.changed()
             done(.second(slot))
         } catch { self.error = error.localizedDescription }
     }
