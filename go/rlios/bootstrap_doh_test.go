@@ -13,7 +13,7 @@ import (
 )
 
 func TestServerAddressResolveParsing(t *testing.T) {
-	cfg := ReadServerAddressResolve(
+	cfg := readServerAddressResolve(
 		map[string]string{
 			"Server-Address-Resolve-Enable":     "1",
 			"Server-Address-Resolve-Dns-Domain": "https://common.dot.dns.yandex.net/dns-query",
@@ -21,55 +21,55 @@ func TestServerAddressResolveParsing(t *testing.T) {
 		},
 		"#server-address-resolve-enable: 0\n#server-address-resolve-dns-ip: 1.1.1.1\n",
 	)
-	if !cfg.Active() {
+	if !cfg.active() {
 		t.Fatalf("expected active config from HTTP headers")
 	}
-	if cfg.EffectiveDNSDomain() != "https://common.dot.dns.yandex.net/dns-query" {
-		t.Fatalf("EffectiveDNSDomain = %q", cfg.EffectiveDNSDomain())
+	if cfg.effectiveDNSDomain() != "https://common.dot.dns.yandex.net/dns-query" {
+		t.Fatalf("EffectiveDNSDomain = %q", cfg.effectiveDNSDomain())
 	}
-	if cfg.EffectiveDNSIP() != "77.88.8.8" {
-		t.Fatalf("EffectiveDNSIP = %q", cfg.EffectiveDNSIP())
+	if cfg.effectiveDNSIP() != "77.88.8.8" {
+		t.Fatalf("EffectiveDNSIP = %q", cfg.effectiveDNSIP())
 	}
 
 	// Body comment fallback with defaults when only enable=1 is set.
-	defaultsCfg := ReadServerAddressResolve(nil, "//server-address-resolve-enable: 1\nvless://x")
-	if !defaultsCfg.Active() || defaultsCfg.EffectiveDNSDomain() != DefaultServerAddressResolveDNSDomain || defaultsCfg.EffectiveDNSIP() != DefaultServerAddressResolveDNSIP {
+	defaultsCfg := readServerAddressResolve(nil, "//server-address-resolve-enable: 1\nvless://x")
+	if !defaultsCfg.active() || defaultsCfg.effectiveDNSDomain() != DefaultServerAddressResolveDNSDomain || defaultsCfg.effectiveDNSIP() != DefaultServerAddressResolveDNSIP {
 		t.Fatalf("unexpected defaults config: %+v", defaultsCfg)
 	}
 
 	// Known DoH inferred from IP when dns-domain is omitted.
-	yandexOnly := ReadServerAddressResolve(map[string]string{
+	yandexOnly := readServerAddressResolve(map[string]string{
 		"server-address-resolve-enable": "1",
 		"server-address-resolve-dns-ip": "77.88.8.8",
 	}, "")
-	if yandexOnly.EffectiveDNSDomain() != "https://common.dot.dns.yandex.net/dns-query" {
-		t.Fatalf("expected known Yandex DoH URL, got %q", yandexOnly.EffectiveDNSDomain())
+	if yandexOnly.effectiveDNSDomain() != "https://common.dot.dns.yandex.net/dns-query" {
+		t.Fatalf("expected known Yandex DoH URL, got %q", yandexOnly.effectiveDNSDomain())
 	}
 
 	// Disabled header clears everything.
-	off := ReadServerAddressResolve(map[string]string{
+	off := readServerAddressResolve(map[string]string{
 		"server-address-resolve-enable":     "0",
 		"server-address-resolve-dns-domain": "https://dns.google/dns-query",
 		"server-address-resolve-dns-ip":     "8.8.8.8",
 	}, "")
-	if off.Active() || off.Enabled || off.DNSDomain != "" || off.DNSIP != "" {
+	if off.active() || off.Enabled || off.DNSDomain != "" || off.DNSIP != "" {
 		t.Fatalf("expected disabled config to clear all fields: %+v", off)
 	}
 
 	// Validation rejects HTTP, userinfo, octal IPv4, zone IDs.
-	if got := NormalizeServerAddressResolveDNSDomain("http://dns.google/dns-query"); got != "" {
+	if got := normalizeServerAddressResolveDNSDomain("http://dns.google/dns-query"); got != "" {
 		t.Fatalf("expected http DoH URL rejected, got %q", got)
 	}
-	if got := NormalizeServerAddressResolveDNSDomain("https://u:p@dns.google/dns-query"); got != "" {
+	if got := normalizeServerAddressResolveDNSDomain("https://u:p@dns.google/dns-query"); got != "" {
 		t.Fatalf("expected userinfo DoH URL rejected, got %q", got)
 	}
-	if got := NormalizeServerAddressResolveDNSIP("010.0.0.1"); got != "" {
+	if got := normalizeServerAddressResolveDNSIP("010.0.0.1"); got != "" {
 		t.Fatalf("expected leading-zero IPv4 rejected, got %q", got)
 	}
-	if got := NormalizeServerAddressResolveDNSIP("fe80::1%en0"); got != "" {
+	if got := normalizeServerAddressResolveDNSIP("fe80::1%en0"); got != "" {
 		t.Fatalf("expected IPv6 zone ID rejected, got %q", got)
 	}
-	if got := NormalizeServerAddressResolveDNSIP("[2001:4860:4860::8888]"); got != "2001:4860:4860::8888" {
+	if got := normalizeServerAddressResolveDNSIP("[2001:4860:4860::8888]"); got != "2001:4860:4860::8888" {
 		t.Fatalf("expected bracketed IPv6 normalized, got %q", got)
 	}
 }
@@ -164,7 +164,7 @@ func TestBootstrapDoHResolverRoundTripAndCache(t *testing.T) {
 	defer srv.Close()
 
 	now := time.Now()
-	resolver := NewBootstrapDoHResolver()
+	resolver := newBootstrapDoHResolver()
 	resolver.now = func() time.Time { return now }
 	resolver.hasGlobalIPv6Fn = func(string) bool { return false }
 	resolver.probeIfaceFn = func() string { return "en0" }
@@ -179,7 +179,7 @@ func TestBootstrapDoHResolverRoundTripAndCache(t *testing.T) {
 	}
 
 	// Literal IP must be skipped without hitting DoH server.
-	if ip, ok := resolver.Resolve(context.Background(), cfg, "198.51.100.1", "", true); ok || ip != "" {
+	if ip, ok := resolver.resolve(context.Background(), cfg, "198.51.100.1", "", true); ok || ip != "" {
 		t.Fatalf("expected literal IP to be skipped")
 	}
 	if hits.Load() != 0 {
@@ -187,8 +187,8 @@ func TestBootstrapDoHResolverRoundTripAndCache(t *testing.T) {
 	}
 
 	// First hostname resolution hits DoH server; second hits TTL cache.
-	ip1, ok1 := resolver.Resolve(context.Background(), cfg, "node.example.com", "", true)
-	ip2, ok2 := resolver.Resolve(context.Background(), cfg, "node.example.com", "", true)
+	ip1, ok1 := resolver.resolve(context.Background(), cfg, "node.example.com", "", true)
+	ip2, ok2 := resolver.resolve(context.Background(), cfg, "node.example.com", "", true)
 	if !ok1 || !ok2 || ip1 != "198.51.100.42" || ip2 != "198.51.100.42" {
 		t.Fatalf("unexpected resolve results: %q/%v, %q/%v", ip1, ok1, ip2, ok2)
 	}
@@ -198,7 +198,7 @@ func TestBootstrapDoHResolverRoundTripAndCache(t *testing.T) {
 
 	// Advance clock past TTL -> refreshes.
 	now = now.Add(61 * time.Second)
-	if ip3, ok3 := resolver.Resolve(context.Background(), cfg, "node.example.com", "", true); !ok3 || ip3 != "198.51.100.42" {
+	if ip3, ok3 := resolver.resolve(context.Background(), cfg, "node.example.com", "", true); !ok3 || ip3 != "198.51.100.42" {
 		t.Fatalf("expected cache refresh to succeed, got %q/%v", ip3, ok3)
 	}
 	if hits.Load() != 2 {
@@ -230,7 +230,7 @@ func TestServerAddressPatcherInvariants(t *testing.T) {
 			"transport":   map[string]any{"type": "ws", "path": "/ws"},
 		},
 	}
-	patched := PatchProfileServerAddresses(orig, resolve)
+	patched := patchProfileServerAddresses(orig, resolve)
 	if orig.Outbound["server"] != "edge.example.com" {
 		t.Fatalf("original profile was mutated!")
 	}
@@ -256,7 +256,7 @@ func TestServerAddressPatcherInvariants(t *testing.T) {
 			"transport":   map[string]any{"type": "httpupgrade", "host": "custom-host.example.net"},
 		},
 	}
-	patchedExplicit := PatchProfileServerAddresses(explicit, resolve)
+	patchedExplicit := patchProfileServerAddresses(explicit, resolve)
 	if patchedExplicit.Outbound["server"] != "203.0.113.7" {
 		t.Fatalf("expected patched server IP")
 	}
@@ -291,7 +291,7 @@ func TestServerAddressPatcherInvariants(t *testing.T) {
 			},
 		},
 	}
-	patchedXray := PatchProfileServerAddresses(xrayProf, resolve)
+	patchedXray := patchProfileServerAddresses(xrayProf, resolve)
 	vnext := patchedXray.Xray["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
 	if vnext["address"] != "203.0.113.7" {
 		t.Fatalf("expected Xray vnext address patched, got %v", vnext["address"])
@@ -315,7 +315,7 @@ func TestServerAddressPatcherInvariants(t *testing.T) {
 		Carrier:  map[string]any{"server": "edge.example.com"},
 		Outbound: map[string]any{"type": "socks", "server": "edge.example.com"},
 	}
-	patchedCarrier := PatchProfileServerAddresses(carrierProf, resolve)
+	patchedCarrier := patchProfileServerAddresses(carrierProf, resolve)
 	if patchedCarrier.Outbound["server"] != "edge.example.com" {
 		t.Fatalf("native carrier profile must not be patched")
 	}
@@ -325,7 +325,7 @@ func TestServerAddressPatcherInvariants(t *testing.T) {
 		Type:     "vless",
 		Outbound: map[string]any{"type": "vless", "server": "unknown.example.com"},
 	}
-	patchedUnresolved := PatchProfileServerAddresses(unresolved, resolve)
+	patchedUnresolved := patchProfileServerAddresses(unresolved, resolve)
 	if patchedUnresolved.Outbound["server"] != "unknown.example.com" {
 		t.Fatalf("unresolved hostname must fall back to original hostname")
 	}

@@ -275,10 +275,10 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		}
 	}
 
-	if settings.ServerAddressResolve != nil && settings.ServerAddressResolve.Active() {
-		cfg := settings.ServerAddressResolve.Normalized()
-		profile = PatchProfileServerAddresses(profile, func(host string) (string, bool) {
-			return defaultBootstrapDoHResolver.Resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
+	if settings.ServerAddressResolve != nil && settings.ServerAddressResolve.active() {
+		cfg := settings.ServerAddressResolve.normalized()
+		profile = patchProfileServerAddresses(profile, func(host string) (string, bool) {
+			return defaultbootstrapDoHResolver.resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
 		})
 	}
 
@@ -625,10 +625,10 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 		if resolveCfg == nil {
 			resolveCfg = settings.ServerAddressResolve
 		}
-		if resolveCfg != nil && resolveCfg.Active() {
-			cfg := resolveCfg.Normalized()
-			p = PatchProfileServerAddresses(p, func(host string) (string, bool) {
-				return defaultBootstrapDoHResolver.Resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
+		if resolveCfg != nil && resolveCfg.active() {
+			cfg := resolveCfg.normalized()
+			p = patchProfileServerAddresses(p, func(host string) (string, bool) {
+				return defaultbootstrapDoHResolver.resolve(context.Background(), cfg, host, settings.ResolveStrategy, settings.IPv6)
 			})
 		}
 		// Each profile in a scratch set first, so a broken one leaves no half-added pieces.

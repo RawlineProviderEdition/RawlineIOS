@@ -200,7 +200,7 @@ func ParseProviderRoute(value string) (*ProviderRoute, error) {
 	}
 	for key, to := range map[string]*string{"Geoipurl": &route.GeoIPURL, "Geositeurl": &route.GeoSiteURL} {
 		v, _ := happValue(obj, key)
-		if u, err := ValidateRemoteHTTPSURL(str(v)); err == nil {
+		if u, err := validateRemoteHTTPSURL(str(v)); err == nil {
 			*to = u.String()
 		}
 	}

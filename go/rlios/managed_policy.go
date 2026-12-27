@@ -3,6 +3,7 @@ package rlios
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -16,8 +17,8 @@ func IsHideURLEnabled(raw string) bool {
 	return strings.TrimSpace(raw) == "1"
 }
 
-// ParseHideURLHeader checks hide-url case-insensitively in an HTTP header map.
-func ParseHideURLHeader(headers map[string]string) bool {
+// parseHideURLHeader checks hide-url case-insensitively in an HTTP header map.
+func parseHideURLHeader(headers map[string]string) bool {
 	for k, v := range headers {
 		if strings.EqualFold(k, HeaderHideURL) {
 			return IsHideURLEnabled(v)
@@ -35,11 +36,17 @@ func PolicyDigest(routingProvider, providerRouting string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// SanitizeErrorMessage strips raw URLs (and any explicit managed URL) from user-facing or logged error strings.
+// SanitizeErrorMessage strips raw URLs (and any explicit managed URL or its hostname) from error strings.
 func SanitizeErrorMessage(text, managedURL string) string {
 	out := text
-	if strings.TrimSpace(managedURL) != "" {
-		out = strings.ReplaceAll(out, managedURL, "[redacted]")
+	trimmed := strings.TrimSpace(managedURL)
+	if trimmed != "" {
+		out = strings.ReplaceAll(out, trimmed, "[redacted]")
+		if u, err := url.Parse(trimmed); err == nil {
+			if host := strings.TrimSpace(u.Hostname()); host != "" {
+				out = strings.ReplaceAll(out, host, "[redacted-host]")
+			}
+		}
 	}
 	return redactURLPattern.ReplaceAllString(out, "[redacted-url]")
 }

@@ -20,11 +20,11 @@ var nonProxyXrayProtocols = map[string]bool{
 	"dns":       true,
 }
 
-// PatchProfileServerAddresses returns a deep-cloned runtime copy of p with proxy server hostnames
+// patchProfileServerAddresses returns a deep-cloned runtime copy of p with proxy server hostnames
 // replaced by pre-resolved IP addresses. Explicit SNI/Host fields are preserved untouched; empty
 // SNI/Host fields are backfilled with the original hostname before replacing the server address.
 // Native carriers, literal IPs, and non-proxy outbounds are left untouched.
-func PatchProfileServerAddresses(p Profile, resolve func(host string) (string, bool)) Profile {
+func patchProfileServerAddresses(p Profile, resolve func(host string) (string, bool)) Profile {
 	cloned := deepCloneProfile(p)
 	if resolve == nil || cloned.Carrier != nil {
 		return cloned
@@ -47,7 +47,7 @@ func PatchProfileServerAddresses(p Profile, resolve func(host string) (string, b
 		}
 	}
 	for i := range cloned.Members {
-		cloned.Members[i] = PatchProfileServerAddresses(cloned.Members[i], resolve)
+		cloned.Members[i] = patchProfileServerAddresses(cloned.Members[i], resolve)
 	}
 	return cloned
 }
@@ -114,7 +114,7 @@ func resolveValidIP(host string, resolve func(string) (string, bool)) (string, b
 	if !ok {
 		return "", false
 	}
-	normalized := NormalizeServerAddressResolveDNSIP(ip)
+	normalized := normalizeServerAddressResolveDNSIP(ip)
 	if normalized == "" {
 		return "", false
 	}

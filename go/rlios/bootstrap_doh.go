@@ -44,9 +44,9 @@ type bootstrapDoHCacheEntry struct {
 	expiresAt time.Time
 }
 
-// BootstrapDoHResolver resolves proxy server hostnames over RFC 8484 DNS-over-HTTPS
+// bootstrapDoHResolver resolves proxy server hostnames over RFC 8484 DNS-over-HTTPS
 // before sing-box/Xray start, bypassing OS DNS and active VPN tunnels.
-type BootstrapDoHResolver struct {
+type bootstrapDoHResolver struct {
 	mu                  sync.RWMutex
 	cache               map[bootstrapDoHCacheKey]bootstrapDoHCacheEntry
 	now                 func() time.Time
@@ -55,8 +55,8 @@ type BootstrapDoHResolver struct {
 	customHTTPTransport func(dohURL, pinnedIP, ifaceName string) http.RoundTripper
 }
 
-func NewBootstrapDoHResolver() *BootstrapDoHResolver {
-	return &BootstrapDoHResolver{
+func newBootstrapDoHResolver() *bootstrapDoHResolver {
+	return &bootstrapDoHResolver{
 		cache:           map[bootstrapDoHCacheKey]bootstrapDoHCacheEntry{},
 		now:             time.Now,
 		hasGlobalIPv6Fn: interfaceHasGlobalUnicastIPv6,
@@ -64,7 +64,7 @@ func NewBootstrapDoHResolver() *BootstrapDoHResolver {
 	}
 }
 
-var defaultBootstrapDoHResolver = NewBootstrapDoHResolver()
+var defaultbootstrapDoHResolver = newBootstrapDoHResolver()
 
 // isGlobalUnicastIPv6 reports whether ip is a routable global unicast IPv6 address
 // (excluding IPv4-mapped, loopback, unspecified, multicast, link-local fe80::/10,
@@ -119,25 +119,25 @@ func queryTypesForStrategy(strategy string, ipv6Enabled bool, hasGlobalIPv6 bool
 
 // Resolve resolves domain to a canonical IP literal using the configured DoH endpoint and optional pinned IP.
 // Literal IPs and failures return ("", false) so callers gracefully keep the original address.
-func (r *BootstrapDoHResolver) Resolve(
+func (r *bootstrapDoHResolver) resolve(
 	ctx context.Context,
 	cfg ServerAddressResolveConfig,
 	domain string,
 	strategy string,
 	ipv6Enabled bool,
 ) (string, bool) {
-	if !cfg.Active() {
+	if !cfg.active() {
 		return "", false
 	}
 	host := strings.TrimSpace(domain)
 	if host == "" || isIPAddressLiteral(host) {
 		return "", false
 	}
-	dohURL := cfg.EffectiveDNSDomain()
+	dohURL := cfg.effectiveDNSDomain()
 	if dohURL == "" {
 		return "", false
 	}
-	pinnedIP := cfg.EffectiveDNSIP()
+	pinnedIP := cfg.effectiveDNSIP()
 	ifaceName := ""
 	if r.probeIfaceFn != nil {
 		ifaceName = r.probeIfaceFn()
@@ -192,7 +192,7 @@ func (r *BootstrapDoHResolver) Resolve(
 	return "", false
 }
 
-func (r *BootstrapDoHResolver) newHTTPClient(dohURL, pinnedIP, ifaceName string) *http.Client {
+func (r *bootstrapDoHResolver) newHTTPClient(dohURL, pinnedIP, ifaceName string) *http.Client {
 	var rt http.RoundTripper
 	if r.customHTTPTransport != nil {
 		rt = r.customHTTPTransport(dohURL, pinnedIP, ifaceName)
@@ -242,7 +242,7 @@ func (r *BootstrapDoHResolver) newHTTPClient(dohURL, pinnedIP, ifaceName string)
 	}
 }
 
-func (r *BootstrapDoHResolver) queryOne(
+func (r *bootstrapDoHResolver) queryOne(
 	ctx context.Context,
 	client *http.Client,
 	dohURL string,

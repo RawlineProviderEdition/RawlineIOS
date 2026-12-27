@@ -1,8 +1,10 @@
 package rlios
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -22,7 +24,7 @@ func TestHideURLHeaderParsing(t *testing.T) {
 			t.Fatalf("expected hide-url %q to be rejected", raw)
 		}
 	}
-	if !ParseHideURLHeader(map[string]string{"Hide-Url": "1"}) {
+	if !parseHideURLHeader(map[string]string{"Hide-Url": "1"}) {
 		t.Fatalf("expected case-insensitive Hide-Url header match")
 	}
 	metaJSON := SubscriptionMetadata(`{"Hide-Url":"1"}`, "vless://uuid@example.com:443#Test")
@@ -60,8 +62,8 @@ func TestPolicyDigestAndErrorSanitization(t *testing.T) {
 }
 
 func TestIncyAutoroutingValidationAndSSRF(t *testing.T) {
-	if got := ParseAutoroutingHeader(map[string]string{"AutoRouting": "https://cdn.example.com/route.json"}); got != "https://cdn.example.com/route.json" {
-		t.Fatalf("ParseAutoroutingHeader = %q", got)
+	if got := parseAutoroutingHeader(map[string]string{"AutoRouting": "https://cdn.example.com/route.json"}); got != "https://cdn.example.com/route.json" {
+		t.Fatalf("parseAutoroutingHeader = %q", got)
 	}
 	if !IsAutoroutingLink("incy://autorouting/onadd/https://cdn.example.com/route.json") {
 		t.Fatalf("expected IsAutoroutingLink true")
@@ -73,28 +75,28 @@ func TestIncyAutoroutingValidationAndSSRF(t *testing.T) {
 	publicCases := []string{"1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111"}
 	for _, ip := range publicCases {
 		addr := netip.MustParseAddr(ip)
-		if !IsPublicIP(addr) {
+		if !isPublicIP(addr) {
 			t.Fatalf("expected %s to be public", ip)
 		}
 	}
 	privateCases := []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "169.254.1.1", "::1", "fc00::1", "fe80::1", "2001:db8::1"}
 	for _, ip := range privateCases {
 		addr := netip.MustParseAddr(ip)
-		if IsPublicIP(addr) {
+		if isPublicIP(addr) {
 			t.Fatalf("expected %s to be non-public", ip)
 		}
 	}
 
-	if _, err := ValidateRemoteHTTPSURL("http://cdn.example.com/route.json"); err == nil {
+	if _, err := validateRemoteHTTPSURL("http://cdn.example.com/route.json"); err == nil {
 		t.Fatalf("expected http:// to be rejected")
 	}
-	if _, err := ValidateRemoteHTTPSURL("https://user:pass@cdn.example.com/route.json"); err == nil {
+	if _, err := validateRemoteHTTPSURL("https://user:pass@cdn.example.com/route.json"); err == nil {
 		t.Fatalf("expected userinfo URL to be rejected")
 	}
-	if _, err := ValidateRemoteHTTPSURL("https://127.0.0.1/route.json"); err == nil {
+	if _, err := validateRemoteHTTPSURL("https://127.0.0.1/route.json"); err == nil {
 		t.Fatalf("expected loopback IP URL to be rejected")
 	}
-	if _, err := ValidateRemoteHTTPSURL("https://cdn.example.com/route.json"); err != nil {
+	if _, err := validateRemoteHTTPSURL("https://cdn.example.com/route.json"); err != nil {
 		t.Fatalf("expected valid https URL to pass: %v", err)
 	}
 }
@@ -106,14 +108,22 @@ func TestIncyAutoroutingFetchAndSizeCap(t *testing.T) {
 		case "/ok":
 			_, _ = w.Write([]byte(validJSON))
 		case "/large":
-			_, _ = w.Write([]byte(strings.Repeat("a", maxAutoroutingBytes+64)))
+			_, _ = w.Write([]byte(strings.Repeat("a", MaxAutoroutingBytes+64)))
 		default:
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	}))
 	defer srv.Close()
 
-	route, _, err := fetchRemoteAutoroutingWithClient(srv.URL+"/ok", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", srv.Client())
+	client := srv.Client()
+	tr := client.Transport.(*http.Transport).Clone()
+	dialer := &net.Dialer{}
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	client.Transport = tr
+
+	route, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/ok", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client)
 	if err != nil {
 		t.Fatalf("fetchRemoteAutoroutingWithClient ok failed: %v", err)
 	}
@@ -121,23 +131,23 @@ func TestIncyAutoroutingFetchAndSizeCap(t *testing.T) {
 		t.Fatalf("unexpected parsed route: %+v", route)
 	}
 
-	if _, _, err := fetchRemoteAutoroutingWithClient(srv.URL+"/large", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", srv.Client()); err == nil {
+	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/large", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
 		t.Fatalf("expected oversized response to fail")
 	}
-	if _, _, err := fetchRemoteAutoroutingWithClient(srv.URL+"/err", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", srv.Client()); err == nil {
+	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/err", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
 		t.Fatalf("expected HTTP 500 response to fail")
 	}
 }
 
 func TestExtractAndDecodeServerDescription(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("Fast Frankfurt 10Gbps"))
-	clean, desc := ExtractServerDescription("DE Frankfurt?serverDescription=" + encoded)
+	clean, desc := extractServerDescription("DE Frankfurt?serverDescription=" + encoded)
 	if clean != "DE Frankfurt" || desc != "Fast Frankfurt 10Gbps" {
 		t.Fatalf("raw extract got clean=%q desc=%q", clean, desc)
 	}
 
 	urlSafeUnpadded := base64.RawURLEncoding.EncodeToString([]byte("Streaming & Gaming"))
-	clean2, desc2 := ExtractServerDescription("US Node%3FserverDescription%3D" + urlSafeUnpadded)
+	clean2, desc2 := extractServerDescription("US Node%3FserverDescription%3D" + urlSafeUnpadded)
 	if clean2 != "US Node" || desc2 != "Streaming & Gaming" {
 		t.Fatalf("encoded extract got clean=%q desc=%q", clean2, desc2)
 	}

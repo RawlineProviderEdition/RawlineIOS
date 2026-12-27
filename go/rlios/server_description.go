@@ -18,9 +18,9 @@ var (
 	serverDescSpaceRunRe = regexp.MustCompile(`\s+`)
 )
 
-// ExtractServerDescription parses and strips client-specific `?serverDescription=<base64>`
+// extractServerDescription parses and strips client-specific `?serverDescription=<base64>`
 // (and `&serverDescription=...` / percent-encoded variants) attached to server remarks or names.
-func ExtractServerDescription(name string) (cleanName string, description string) {
+func extractServerDescription(name string) (cleanName string, description string) {
 	if name == "" {
 		return name, ""
 	}
@@ -95,7 +95,7 @@ func stripEncodedServerDescription(input string) (string, string) {
 
 // SanitizeOutboundName strips any embedded serverDescription query parameter from a server name.
 func SanitizeOutboundName(name string) string {
-	clean, _ := ExtractServerDescription(name)
+	clean, _ := extractServerDescription(name)
 	return clean
 }
 
@@ -205,7 +205,7 @@ func extractServerDescriptionFromLink(rawLink string) string {
 			}
 		}
 	}
-	_, d := ExtractServerDescription(rawLink)
+	_, d := extractServerDescription(rawLink)
 	return d
 }
 
@@ -213,7 +213,7 @@ func applyServerDescription(p *Profile) {
 	if p == nil {
 		return
 	}
-	clean, desc := ExtractServerDescription(p.Name)
+	clean, desc := extractServerDescription(p.Name)
 	p.Name = clean
 	if desc == "" && p.ServerDescription != "" {
 		desc = SanitizeServerDescription(p.ServerDescription)

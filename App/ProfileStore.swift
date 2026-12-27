@@ -315,7 +315,7 @@ final class ProfileStore: ObservableObject {
             let willBeManaged = wasManaged || hideURL
             let timeout = sub.timeoutSeconds ?? settings.subscriptionTimeout
             let routeEnvelopeJSON = await Task.detached {
-                RliosResolveSubscriptionRoute(headerJSON, text, effectiveUA, Int32(timeout), willBeManaged)
+                RliosResolveSubscriptionRoute(headerJSON, text, effectiveUA, timeout, willBeManaged)
             }.value
             let routeEnvelope = (try? JSONSerialization.jsonObject(with: Data(routeEnvelopeJSON.utf8))) as? [String: Any]
             let routeStatus = routeEnvelope?["status"] as? String ?? "none"

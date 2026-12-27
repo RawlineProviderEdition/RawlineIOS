@@ -580,7 +580,7 @@ func SubscriptionMetadata(headersJSON, body string) string {
 		}
 	}
 done:
-	resolveCfg := ReadServerAddressResolve(headers, head)
+	resolveCfg := readServerAddressResolve(headers, head)
 	info.ServerAddressResolveEnabled = resolveCfg.Enabled
 	info.ServerAddressResolveDNSDomain = resolveCfg.DNSDomain
 	info.ServerAddressResolveDNSIP = resolveCfg.DNSIP

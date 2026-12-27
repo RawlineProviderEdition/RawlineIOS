@@ -41,19 +41,19 @@ type ServerAddressResolveConfig struct {
 }
 
 // Active reports whether pre-tunnel bootstrap DoH resolution is enabled and has a usable DoH URL.
-func (c ServerAddressResolveConfig) Active() bool {
-	return c.Enabled && c.EffectiveDNSDomain() != ""
+func (c ServerAddressResolveConfig) active() bool {
+	return c.Enabled && c.effectiveDNSDomain() != ""
 }
 
 // EffectiveDNSDomain returns the normalized HTTPS DoH endpoint URL to query.
-func (c ServerAddressResolveConfig) EffectiveDNSDomain() string {
+func (c ServerAddressResolveConfig) effectiveDNSDomain() string {
 	if !c.Enabled {
 		return ""
 	}
-	if domain := NormalizeServerAddressResolveDNSDomain(c.DNSDomain); domain != "" {
+	if domain := normalizeServerAddressResolveDNSDomain(c.DNSDomain); domain != "" {
 		return domain
 	}
-	if ip := NormalizeServerAddressResolveDNSIP(c.DNSIP); ip != "" {
+	if ip := normalizeServerAddressResolveDNSIP(c.DNSIP); ip != "" {
 		if known, ok := knownDoHByIP[ip]; ok {
 			return known
 		}
@@ -66,34 +66,34 @@ func (c ServerAddressResolveConfig) EffectiveDNSDomain() string {
 }
 
 // EffectiveDNSIP returns the normalized pinned IP literal (or DefaultServerAddressResolveDNSIP when using defaults).
-func (c ServerAddressResolveConfig) EffectiveDNSIP() string {
+func (c ServerAddressResolveConfig) effectiveDNSIP() string {
 	if !c.Enabled {
 		return ""
 	}
-	if ip := NormalizeServerAddressResolveDNSIP(c.DNSIP); ip != "" {
+	if ip := normalizeServerAddressResolveDNSIP(c.DNSIP); ip != "" {
 		return ip
 	}
-	if NormalizeServerAddressResolveDNSDomain(c.DNSDomain) == "" {
+	if normalizeServerAddressResolveDNSDomain(c.DNSDomain) == "" {
 		return DefaultServerAddressResolveDNSIP
 	}
 	return ""
 }
 
 // Normalized returns a canonicalized copy (clearing fields when disabled).
-func (c ServerAddressResolveConfig) Normalized() ServerAddressResolveConfig {
+func (c ServerAddressResolveConfig) normalized() ServerAddressResolveConfig {
 	if !c.Enabled {
 		return ServerAddressResolveConfig{}
 	}
 	return ServerAddressResolveConfig{
 		Enabled:   true,
-		DNSDomain: NormalizeServerAddressResolveDNSDomain(c.DNSDomain),
-		DNSIP:     NormalizeServerAddressResolveDNSIP(c.DNSIP),
+		DNSDomain: normalizeServerAddressResolveDNSDomain(c.DNSDomain),
+		DNSIP:     normalizeServerAddressResolveDNSIP(c.DNSIP),
 	}
 }
 
-// ReadServerAddressResolve reads the three bootstrap DoH headers from HTTP headers first,
+// readServerAddressResolve reads the three bootstrap DoH headers from HTTP headers first,
 // falling back to leading `#` / `//` body comment lines.
-func ReadServerAddressResolve(headers map[string]string, body string) ServerAddressResolveConfig {
+func readServerAddressResolve(headers map[string]string, body string) ServerAddressResolveConfig {
 	fields := make(map[string]string, 3)
 	for k, v := range headers {
 		lk := strings.ToLower(strings.TrimSpace(k))
@@ -124,7 +124,7 @@ func ReadServerAddressResolve(headers map[string]string, body string) ServerAddr
 			case strings.HasPrefix(line, "#"):
 				comment = strings.TrimSpace(line[1:])
 			default:
-				return ParseServerAddressResolve(fields)
+				return parseServerAddressResolve(fields)
 			}
 			key, val, ok := strings.Cut(comment, ":")
 			if !ok {
@@ -144,11 +144,11 @@ func ReadServerAddressResolve(headers map[string]string, body string) ServerAddr
 			}
 		}
 	}
-	return ParseServerAddressResolve(fields)
+	return parseServerAddressResolve(fields)
 }
 
-// ParseServerAddressResolve validates a key/value map into a normalized ServerAddressResolveConfig.
-func ParseServerAddressResolve(fields map[string]string) ServerAddressResolveConfig {
+// parseServerAddressResolve validates a key/value map into a normalized ServerAddressResolveConfig.
+func parseServerAddressResolve(fields map[string]string) ServerAddressResolveConfig {
 	var rawEnable, rawDomain, rawIP string
 	for k, v := range fields {
 		lk := strings.ToLower(strings.TrimSpace(k))
@@ -165,19 +165,19 @@ func ParseServerAddressResolve(fields map[string]string) ServerAddressResolveCon
 			rawIP = tv
 		}
 	}
-	enabled, ok := ParseServerAddressResolveEnable(rawEnable)
+	enabled, ok := parseServerAddressResolveEnable(rawEnable)
 	if !ok || !enabled {
 		return ServerAddressResolveConfig{}
 	}
 	return ServerAddressResolveConfig{
 		Enabled:   true,
-		DNSDomain: NormalizeServerAddressResolveDNSDomain(rawDomain),
-		DNSIP:     NormalizeServerAddressResolveDNSIP(rawIP),
+		DNSDomain: normalizeServerAddressResolveDNSDomain(rawDomain),
+		DNSIP:     normalizeServerAddressResolveDNSIP(rawIP),
 	}
 }
 
-// ParseServerAddressResolveEnable parses `"1"`/`"true"` -> true, `"0"`/`"false"` -> false.
-func ParseServerAddressResolveEnable(raw string) (bool, bool) {
+// parseServerAddressResolveEnable parses `"1"`/`"true"` -> true, `"0"`/`"false"` -> false.
+func parseServerAddressResolveEnable(raw string) (bool, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true":
 		return true, true
@@ -198,10 +198,10 @@ func hasControlOrWhitespace(s string) bool {
 	return false
 }
 
-// NormalizeServerAddressResolveDNSDomain validates and normalizes an HTTPS DoH endpoint URL.
+// normalizeServerAddressResolveDNSDomain validates and normalizes an HTTPS DoH endpoint URL.
 // Bare hostnames are normalized to `https://<host>/dns-query`. Rejects non-HTTPS, userinfo,
 // fragments, whitespace/control chars, and invalid hosts.
-func NormalizeServerAddressResolveDNSDomain(raw string) string {
+func normalizeServerAddressResolveDNSDomain(raw string) string {
 	text := strings.TrimSpace(raw)
 	if text == "" || hasControlOrWhitespace(text) {
 		return ""
@@ -270,9 +270,9 @@ func isValidBootstrapHost(host string) bool {
 	return true
 }
 
-// NormalizeServerAddressResolveDNSIP validates and normalizes a canonical IPv4 or IPv6 literal.
+// normalizeServerAddressResolveDNSIP validates and normalizes a canonical IPv4 or IPv6 literal.
 // Rejects zone IDs, hostnames, and octal/hex/leading-zero IPv4 literals.
-func NormalizeServerAddressResolveDNSIP(raw string) string {
+func normalizeServerAddressResolveDNSIP(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || hasControlOrWhitespace(trimmed) {
 		return ""

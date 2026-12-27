@@ -71,7 +71,7 @@ func FetchProviderGeo(routeJSON string) error {
 }
 
 func fetchGeoLists(link string, lists map[string]string) error {
-	if _, err := ValidateRemoteHTTPSURL(link); err != nil {
+	if _, err := validateRemoteHTTPSURL(link); err != nil {
 		return fmt.Errorf("geo: %w", err)
 	}
 	client := safeHTTPSClient(3*time.Minute, false)

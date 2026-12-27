@@ -22,16 +22,16 @@ const (
 	MaxAutoroutingRedirects = 5
 )
 
-type AutoroutingAction string
+type autoroutingAction string
 
 const (
-	AutoroutingAdd   AutoroutingAction = "add"
-	AutoroutingOnAdd AutoroutingAction = "onadd"
-	AutoroutingOff   AutoroutingAction = "off"
+	autoroutingAdd   autoroutingAction = "add"
+	autoroutingOnAdd autoroutingAction = "onadd"
+	autoroutingOff   autoroutingAction = "off"
 )
 
-type AutoroutingDirective struct {
-	Action    AutoroutingAction
+type autoroutingDirective struct {
+	Action    autoroutingAction
 	RemoteURL string
 }
 
@@ -51,8 +51,8 @@ var (
 	reservedV4    = netip.MustParsePrefix("240.0.0.0/4")
 )
 
-// ParseAutoroutingHeader performs case-insensitive lookup of the autorouting HTTP header.
-func ParseAutoroutingHeader(headers map[string]string) string {
+// parseAutoroutingHeader performs case-insensitive lookup of the autorouting HTTP header.
+func parseAutoroutingHeader(headers map[string]string) string {
 	for k, v := range headers {
 		if strings.EqualFold(k, HeaderAutorouting) {
 			return strings.TrimSpace(v)
@@ -88,9 +88,9 @@ func RedactURLForLog(raw string) string {
 	return scheme + "://" + host + "/[redacted]"
 }
 
-// IsPublicIP reports whether addr is a globally routable public IP (blocking loopback, RFC1918,
+// isPublicIP reports whether addr is a globally routable public IP (blocking loopback, RFC1918,
 // link-local, CGNAT, IPv6 ULA, multicast, unspecified, documentation, and reserved ranges).
-func IsPublicIP(addr netip.Addr) bool {
+func isPublicIP(addr netip.Addr) bool {
 	if !addr.IsValid() {
 		return false
 	}
@@ -121,9 +121,9 @@ func IsPublicIP(addr netip.Addr) bool {
 	return true
 }
 
-// ValidateRemoteHTTPSURL enforces strict HTTPS syntax, forbids credentials/localhost/control chars,
+// validateRemoteHTTPSURL enforces strict HTTPS syntax, forbids credentials/localhost/control chars,
 // and blocks literal non-public IP destinations.
-func ValidateRemoteHTTPSURL(raw string) (*url.URL, error) {
+func validateRemoteHTTPSURL(raw string) (*url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil, errors.New("remote URL is empty")
@@ -155,26 +155,26 @@ func ValidateRemoteHTTPSURL(raw string) (*url.URL, error) {
 		return nil, errors.New("localhost destinations are not permitted")
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
-		if !IsPublicIP(ip) {
+		if !isPublicIP(ip) {
 			return nil, fmt.Errorf("blocked non-public destination for %s", RedactURLForLog(trimmed))
 		}
 	}
 	return u, nil
 }
 
-// ParseAutoroutingDirective parses an incy/happ autorouting directive or remote HTTPS routing link
+// parseautoroutingDirective parses an incy/happ autorouting directive or remote HTTPS routing link
 // without mis-splitting nested raw or percent-encoded HTTPS URLs.
-func ParseAutoroutingDirective(text string) (*AutoroutingDirective, error) {
+func parseautoroutingDirective(text string) (*autoroutingDirective, error) {
 	trimmed := strings.TrimSpace(text)
 	if len(trimmed) > 8192 {
 		return nil, errors.New("INCY autorouting directive is too long")
 	}
 	if strings.HasPrefix(strings.ToLower(trimmed), "https://") {
-		u, err := ValidateRemoteHTTPSURL(trimmed)
+		u, err := validateRemoteHTTPSURL(trimmed)
 		if err != nil {
 			return nil, err
 		}
-		return &AutoroutingDirective{Action: AutoroutingOnAdd, RemoteURL: u.String()}, nil
+		return &autoroutingDirective{Action: autoroutingOnAdd, RemoteURL: u.String()}, nil
 	}
 	m := autoroutingLinkRe.FindStringSubmatch(trimmed)
 	if m == nil {
@@ -183,11 +183,11 @@ func ParseAutoroutingDirective(text string) (*AutoroutingDirective, error) {
 	if m == nil {
 		return nil, errors.New("invalid INCY autorouting directive")
 	}
-	action := AutoroutingAction(strings.ToLower(m[1]))
-	if action == AutoroutingOff {
-		return &AutoroutingDirective{Action: AutoroutingOff}, nil
+	action := autoroutingAction(strings.ToLower(m[1]))
+	if action == autoroutingOff {
+		return &autoroutingDirective{Action: autoroutingOff}, nil
 	}
-	if action != AutoroutingAdd && action != AutoroutingOnAdd {
+	if action != autoroutingAdd && action != autoroutingOnAdd {
 		return nil, errors.New("unsupported INCY autorouting action")
 	}
 	rawTarget := strings.TrimSpace(m[2])
@@ -200,17 +200,17 @@ func ParseAutoroutingDirective(text string) (*AutoroutingDirective, error) {
 			rawTarget = strings.TrimSpace(decoded)
 		}
 	}
-	u, err := ValidateRemoteHTTPSURL(rawTarget)
+	u, err := validateRemoteHTTPSURL(rawTarget)
 	if err != nil {
 		return nil, err
 	}
-	return &AutoroutingDirective{Action: action, RemoteURL: u.String()}, nil
+	return &autoroutingDirective{Action: action, RemoteURL: u.String()}, nil
 }
 
 // findAutoroutingValue looks for the autorouting header first, then inline autorouting / remote
 // HTTPS routing lines in the subscription body (decoding base64 bodies if needed).
 func findAutoroutingValue(headers map[string]string, body string) string {
-	if v := ParseAutoroutingHeader(headers); v != "" {
+	if v := parseAutoroutingHeader(headers); v != "" {
 		return v
 	}
 	decodedBody := body
@@ -248,7 +248,7 @@ func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
 				return nil, err
 			}
 			if ip, err := netip.ParseAddr(host); err == nil {
-				if !IsPublicIP(ip) {
+				if !isPublicIP(ip) {
 					return nil, errors.New("blocked non-public IP destination")
 				}
 				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
@@ -259,7 +259,7 @@ func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
 			}
 			var publicIPs []netip.Addr
 			for _, ip := range ips {
-				if !IsPublicIP(ip) {
+				if !isPublicIP(ip) {
 					return nil, errors.New("blocked non-public DNS resolution")
 				}
 				publicIPs = append(publicIPs, ip)
@@ -289,7 +289,7 @@ func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
 			if len(via) >= MaxAutoroutingRedirects {
 				return errors.New("too many redirects")
 			}
-			if _, err := ValidateRemoteHTTPSURL(req.URL.String()); err != nil {
+			if _, err := validateRemoteHTTPSURL(req.URL.String()); err != nil {
 				return err
 			}
 			return nil
@@ -299,7 +299,7 @@ func safeHTTPSClient(timeout time.Duration, forceHTTP11 bool) *http.Client {
 
 // fetchRemoteAutoroutingWithClient downloads and validates a remote INCY autorouting JSON document.
 func fetchRemoteAutoroutingWithClient(rawURL, userAgent string, client *http.Client) (*ProviderRoute, string, error) {
-	if _, err := ValidateRemoteHTTPSURL(rawURL); err != nil {
+	if _, err := validateRemoteHTTPSURL(rawURL); err != nil {
 		return nil, "", err
 	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
@@ -339,9 +339,9 @@ func fetchRemoteAutoroutingWithClient(rawURL, userAgent string, client *http.Cli
 	return route, finalURL, nil
 }
 
-// FetchIncyAutorouting fetches a remote INCY autorouting JSON document strictly over HTTPS,
+// fetchIncyAutorouting fetches a remote INCY autorouting JSON document strictly over HTTPS,
 // retrying once over HTTP/1.1 if HTTP/2 fails.
-func FetchIncyAutorouting(rawURL, userAgent string, timeoutSeconds int) (*ProviderRoute, string, error) {
+func fetchIncyAutorouting(rawURL, userAgent string, timeoutSeconds int) (*ProviderRoute, string, error) {
 	if timeoutSeconds < 5 || timeoutSeconds > 120 {
 		timeoutSeconds = 30
 	}
@@ -382,7 +382,7 @@ func ResolveSubscriptionRoute(headersJSON, body, userAgent string, timeoutSecond
 	}
 
 	if directiveText := findAutoroutingValue(headers, body); directiveText != "" {
-		directive, err := ParseAutoroutingDirective(directiveText)
+		directive, err := parseautoroutingDirective(directiveText)
 		if err != nil {
 			return marshal(ResolvedSubscriptionRoute{
 				Status:   "error",
@@ -390,7 +390,7 @@ func ResolveSubscriptionRoute(headersJSON, body, userAgent string, timeoutSecond
 				Error:    SanitizeErrorMessage(err.Error(), ""),
 			})
 		}
-		if directive.Action == AutoroutingOff {
+		if directive.Action == autoroutingOff {
 			if managed {
 				return marshal(ResolvedSubscriptionRoute{
 					Status:   "error",
@@ -400,7 +400,7 @@ func ResolveSubscriptionRoute(headersJSON, body, userAgent string, timeoutSecond
 			}
 			return marshal(ResolvedSubscriptionRoute{Status: "off", Provider: "Incy"})
 		}
-		route, _, err := FetchIncyAutorouting(directive.RemoteURL, userAgent, timeoutSeconds)
+		route, _, err := fetchIncyAutorouting(directive.RemoteURL, userAgent, timeoutSeconds)
 		if err != nil {
 			return marshal(ResolvedSubscriptionRoute{
 				Status:   "error",
