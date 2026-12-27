@@ -3290,6 +3290,36 @@
           }
         }
       }
+    },
+    "Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните влево, чтобы удалить, вправо, чтобы дублировать.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The first matching rule from the top applies. Hold a rule to drag it; swipe left to delete it, right to duplicate it."
+          }
+        }
+      }
+    },
+    "Дублировать правило": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate rule"
+          }
+        }
+      }
+    },
+    "Дублировать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

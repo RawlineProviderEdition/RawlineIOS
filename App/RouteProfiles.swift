@@ -384,6 +384,10 @@ struct RouteProfileEditor: View {
             Section {
                 ForEach($profile.rules) { $rule in
                     RouteRuleRow(rule: $rule) { editingRule = rule }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button { duplicate(rule.id) } label: { Label("Дублировать", systemImage: "plus.square.on.square") }
+                                .tint(SubscriptionSwipe.shareColor)
+                        }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) { remove(rule) } label: { Label("Удалить", systemImage: "trash") }
                         }
@@ -393,7 +397,7 @@ struct RouteProfileEditor: View {
             } header: {
                 Text("Правила (\(profile.rules.count))")
             } footer: {
-                Text("Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните, чтобы удалить.")
+                Text("Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните влево, чтобы удалить, вправо, чтобы дублировать.")
             }.mobileRow()
             Section {
                 ownDNS("Удалённый DNS", $profile.remoteDNS)
@@ -433,6 +437,8 @@ struct RouteProfileEditor: View {
             NavigationStack {
                 RouteRuleEditor(rule: rule, isNew: !profile.rules.contains { $0.id == rule.id }) { saved in
                     if let i = profile.rules.firstIndex(where: { $0.id == saved.id }) { profile.rules[i] = saved } else { profile.rules.append(saved) }
+                } duplicate: { saved in
+                    duplicate(saved.id)
                 } delete: { gone in
                     remove(gone)
                 }
@@ -469,6 +475,15 @@ struct RouteProfileEditor: View {
         }
     }
 
+    /// A copy right under the rule, the same in everything but its name.
+    private func duplicate(_ id: UUID) {
+        guard let i = profile.rules.firstIndex(where: { $0.id == id }) else { return }
+        var copy = profile.rules[i]
+        copy.id = UUID()
+        copy.name = RuleCopyName.copy(of: copy.name, among: profile.rules.map(\.name))
+        withAnimation { profile.rules.insert(copy, at: i + 1) }
+    }
+
     private func close() {
         if profile != original { unsavedPrompt = true } else { dismiss() }
     }
@@ -492,13 +507,7 @@ struct RouteProfileEditor: View {
 
     /// RouteProfileActivity.nextRuleName: rule_N after the highest N in use.
     static func nextRuleName(_ rules: [RouteRuleModel]) -> String {
-        let used = Set(rules.map(\.name))
-        var n = rules.compactMap { r -> Int? in
-            guard r.name.hasPrefix("rule_") else { return nil }
-            return Int(r.name.dropFirst(5))
-        }.max() ?? 0
-        repeat { n += 1 } while used.contains("rule_\(n)")
-        return "rule_\(n)"
+        RuleCopyName.next(rules.map(\.name))
     }
 
     static func actionTitle(_ action: String) -> String {
@@ -588,7 +597,10 @@ struct RouteRuleEditor: View {
     @State var rule: RouteRuleModel
     var isNew = false
     let save: (RouteRuleModel) -> Void
+    /// Called after `save`: the rule as it is here gets a copy.
+    var duplicate: ((RouteRuleModel) -> Void)?
     var delete: ((RouteRuleModel) -> Void)?
+    @State private var copying = false
     @State private var original: RouteRuleModel?
     @State private var advanced = false
     /// The ranges field as typed: a range is only one once its colon is in ("1", "10", "100" on the way to
@@ -671,6 +683,7 @@ struct RouteRuleEditor: View {
             }.mobileRow()
             if !isNew, delete != nil {
                 Section {
+                    if duplicate != nil { Button("Дублировать правило") { trySave(copy: true) } }
                     Button("Удалить правило", role: .destructive) { delete?(rule); dismiss() }
                 }.mobileRow()
             }
@@ -702,7 +715,8 @@ struct RouteRuleEditor: View {
         }
     }
 
-    private func trySave() {
+    private func trySave(copy: Bool = false) {
+        copying = copy
         rule.name = rule.name.trimmingCharacters(in: .whitespaces)
         for key in [\RouteRuleModel.domain, \.domainSuffix, \.domainKeyword, \.domainRegex, \.ipCIDR, \.ruleSet, \.port] {
             rule[keyPath: key] = rule[keyPath: key].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -712,6 +726,7 @@ struct RouteRuleEditor: View {
 
     private func finish() {
         save(rule)
+        if copying { duplicate?(rule) }
         dismiss()
     }
 
