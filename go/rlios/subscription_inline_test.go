@@ -59,6 +59,10 @@ func TestInlineSubscription(t *testing.T) {
 	if list, err := ParseText(sub + "\n" + mrttFixture("203.0.113.12")); err != nil || len(list) != 3 {
 		t.Fatalf("mixed: %v %d", err, len(list))
 	}
+	huge := mrttSubFixture(strings.Repeat("a", mrttSubLimit), [2]string{"One", home})
+	if _, _, err := parseMrttSub(huge); len(huge) <= mrttSubLimit || err == nil {
+		t.Fatal("a link past the limit was read")
+	}
 	foreign := mrttSubFixture("Fixture", [2]string{"One", "vless://00000000-0000-0000-0000-000000000000@203.0.113.10:443"})
 	for _, text := range []string{"mrttsub://broken", sub[:len(sub)-4], mrttSubFixture("Empty"), foreign,
 		mrttSubScheme + mrttSeal(`{"v":2,"name":"New","links":[{"link":"`+home+`"}]}`)} {

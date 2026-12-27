@@ -13,6 +13,9 @@ import (
 
 const mrttSubScheme = "mrttsub://"
 
+// mrttSubLimit is the longest link that is decrypted, as on the PC and Android.
+const mrttSubLimit = 1 << 20
+
 // The link with nothing before it that would make it a part of another scheme's name.
 var mrttSubRe = regexp.MustCompile(`(?i)(^|[^\w.+-])(mrttsub://[A-Za-z0-9_+/=-]+)`)
 
@@ -35,7 +38,7 @@ func findMrttSubs(text string) []string {
 // links enter; a link without one is damaged.
 func parseMrttSub(link string) (string, []Profile, error) {
 	damaged := errors.New("damaged MRTT subscription")
-	if len(link) <= len(mrttSubScheme) || !strings.EqualFold(link[:len(mrttSubScheme)], mrttSubScheme) {
+	if len(link) <= len(mrttSubScheme) || len(link) > mrttSubLimit || !strings.EqualFold(link[:len(mrttSubScheme)], mrttSubScheme) {
 		return "", nil, damaged
 	}
 	plain, err := mrttDecrypt(link[len(mrttSubScheme):])
