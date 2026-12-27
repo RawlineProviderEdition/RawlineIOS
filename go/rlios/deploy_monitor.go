@@ -1,6 +1,7 @@
 package rlios
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,17 +16,22 @@ import (
 // call opens an SSH connection of its own, which is too much for one every few seconds.
 type AdminMonitor struct {
 	server string
+	ctx    context.Context // ends with Close
+	cancel context.CancelFunc
 
-	mu     sync.Mutex
-	client *adminClient
-	closed bool
-	last   time.Time // the last answer to State
+	opening sync.Mutex // one connection at a time; never held with mu, so that Close does not wait for it
+	mu      sync.Mutex
+	client  *adminClient
+	last    time.Time // the last answer to State
 }
 
 // The server counts its rates between two requests, and starts anew after a minute without one.
 const adminRatesSpan = 55 * time.Second
 
-func NewAdminMonitor(serverJSON string) *AdminMonitor { return &AdminMonitor{server: serverJSON} }
+func NewAdminMonitor(serverJSON string) *AdminMonitor {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &AdminMonitor{server: serverJSON, ctx: ctx, cancel: cancel}
+}
 
 // State is the server's /admin/monitoring as JSON, with "rates" false while its speeds and processor load are not
 // counted yet. {"old":true} is a server before 2.7, {"error":"..."} a request that failed; with "refused" the server
@@ -62,11 +68,11 @@ func (m *AdminMonitor) Log() string {
 	return string(b)
 }
 
-// Close ends the connection; a request that is under way fails.
+// Close ends the connection, one that is only being made too; a request that is under way fails at once.
 func (m *AdminMonitor) Close() {
+	m.cancel()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.closed = true
 	if m.client != nil {
 		m.client.closer()
 		m.client = nil
@@ -76,7 +82,7 @@ func (m *AdminMonitor) Close() {
 func (m *AdminMonitor) get(path string) map[string]any {
 	c, err := m.connected()
 	if err != nil {
-		return monitorError(err, !lostNetwork(err))
+		return m.failed(err, !lostNetwork(err))
 	}
 	resp, err := c.send(path, nil)
 	if err != nil {
@@ -85,7 +91,7 @@ func (m *AdminMonitor) get(path string) map[string]any {
 		if errors.As(err, &where) {
 			err = where.Err
 		}
-		return monitorError(err, errors.Is(err, errAdminPin))
+		return m.failed(err, errors.Is(err, errAdminPin))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
@@ -93,14 +99,14 @@ func (m *AdminMonitor) get(path string) map[string]any {
 	}
 	out, err := adminAnswer(resp)
 	if err != nil {
-		return monitorError(err, resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden)
+		return m.failed(err, resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden)
 	}
 	return out
 }
 
-func monitorError(err error, refused bool) map[string]any {
+func (m *AdminMonitor) failed(err error, refused bool) map[string]any {
 	out := map[string]any{"error": err.Error()}
-	if refused {
+	if refused && m.ctx.Err() == nil { // broken off by Close, it says nothing of the server
 		out["refused"] = true
 	}
 	return out
@@ -110,24 +116,36 @@ func monitorError(err error, refused bool) map[string]any {
 // not accepted, another host key, settings that cannot be used.
 func lostNetwork(err error) bool {
 	var network net.Error
-	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.Canceled)
 }
 
 func (m *AdminMonitor) connected() (*adminClient, error) {
+	m.opening.Lock()
+	defer m.opening.Unlock()
+	m.mu.Lock()
+	c := m.client
+	m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return nil, errMonitorClosed
+	}
+	if c != nil {
+		return c, nil
+	}
+	c, err := openAdminClient(m.ctx, m.server)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed {
-		return nil, errors.New("соединение закрыто")
+	if m.ctx.Err() != nil { // closed meanwhile
+		c.closer()
+		return nil, errMonitorClosed
 	}
-	if m.client == nil {
-		c, err := newAdminClient(m.server)
-		if err != nil {
-			return nil, err
-		}
-		m.client = c
-	}
-	return m.client, nil
+	m.client = c
+	return c, nil
 }
+
+var errMonitorClosed = errors.New("соединение закрыто")
 
 // drop forgets a connection that failed, so the next request opens a new one.
 func (m *AdminMonitor) drop(c *adminClient) {

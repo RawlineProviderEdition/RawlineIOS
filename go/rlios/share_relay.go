@@ -121,6 +121,7 @@ func mrttFromStored(obj map[string]any) (Profile, error) {
 	}
 	access, binding := jsonObj(str(obj["server_access"])), jsonObj(str(obj["binding"]))
 	useServer, given := obj["use_server"].(bool)
+	chosen := given // said by the server itself, not guessed from its access
 	if !given {
 		from := binding
 		if from == nil {
@@ -158,7 +159,7 @@ func mrttFromStored(obj map[string]any) (Profile, error) {
 		if provider == "vk" || provider == "max" {
 			access["prov"] = provider
 		}
-		if _, has := access["server_selected"]; has || !useServer {
+		if _, has := access["server_selected"]; has || chosen || !useServer {
 			access["server_selected"] = useServer
 		}
 		text, _ := json.Marshal(access)

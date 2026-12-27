@@ -136,3 +136,50 @@ func monitorHostKey(t *testing.T) ssh.PublicKey {
 	}
 	return key
 }
+
+// A screen that is closed does not wait for a server that keeps silent, while it connects or while it answers.
+func TestAdminMonitorCloses(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	came := make(chan net.Conn, 2)
+	go func() {
+		for {
+			conn, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			came <- conn
+		}
+	}()
+	ssh := newDeployServer("mrtt")
+	ssh["host"], ssh["sshPort"], _ = net.SplitHostPort(silent.Addr().String())
+	ssh["installed"], ssh["hostKey"], ssh["sshPassword"] = "true", "SHA256:x", "p"
+	ssh["adminPin"] = "sha256/" + base64.StdEncoding.EncodeToString(make([]byte, 32))
+	https := newDeployServer("qwdtt")
+	https["host"], https["adminPort"], https["installed"], https["adminPin"] = ssh["host"], ssh["sshPort"], "true", ssh["adminPin"]
+	for _, s := range []deployServer{ssh, https} {
+		m, answer := NewAdminMonitor(s.json()), make(chan string, 1)
+		go func() { answer <- m.State() }()
+		select {
+		case conn := <-came:
+			defer conn.Close()
+		case out := <-answer:
+			t.Fatal(s["kind"], "did not connect", out)
+		case <-time.After(10 * time.Second):
+			t.Fatal(s["kind"], "did not connect")
+		}
+		closed := time.Now()
+		m.Close()
+		select {
+		case out := <-answer:
+			if !strings.Contains(out, `"error"`) || strings.Contains(out, "refused") || time.Since(closed) > 5*time.Second {
+				t.Error(s["kind"], time.Since(closed), out)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error(s["kind"], "still waits")
+		}
+	}
+}

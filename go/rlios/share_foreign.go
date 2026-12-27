@@ -1,6 +1,7 @@
 package rlios
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -26,6 +27,60 @@ func deleteFold(m map[string]any, keys ...string) {
 			delete(m, k)
 		}
 	}
+}
+
+// namedAs is a copy of m with these keys written as here, whatever case they came in. Of several spellings of one key
+// the one written so is kept.
+func namedAs(m map[string]any, names ...string) map[string]any {
+	out := make(map[string]any, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		name := k
+		if i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, k) }); i >= 0 {
+			name = names[i]
+		}
+		if _, exact := m[name]; name == k || !exact {
+			out[name] = m[k]
+		}
+	}
+	return out
+}
+
+// xrayNames is an Xray outbound with its keys in the case this app looks for them in: Xray reads them in any, so a
+// dialer, an interface or a mask would be there for Xray and not for us.
+func xrayNames(out map[string]any) map[string]any {
+	out = namedAs(out, "protocol", "tag", "settings", "streamSettings", "proxySettings", "sendThrough", "mux")
+	if stream, ok := out["streamSettings"].(map[string]any); ok {
+		out["streamSettings"] = xrayStreamNames(stream)
+	}
+	return out
+}
+
+func xrayStreamNames(stream map[string]any) map[string]any {
+	stream = namedAs(stream, "network", "method", "security", "sockopt", "finalmask", "realitySettings", "tlsSettings",
+		"xhttpSettings", "splithttpSettings", "wsSettings", "httpupgradeSettings", "xdnsResolvers", "xdnsResolverList")
+	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
+		stream["sockopt"] = namedAs(sockopt, "dialerProxy", "domainStrategy", "interface")
+	}
+	if mask, ok := stream["finalmask"].(map[string]any); ok {
+		stream["finalmask"] = namedAs(mask, "tcp", "udp")
+	}
+	leg := func(at map[string]any) map[string]any {
+		at = namedAs(at, "host", "headers", "extra", "downloadSettings")
+		if down, ok := at["downloadSettings"].(map[string]any); ok {
+			at["downloadSettings"] = xrayStreamNames(down)
+		}
+		return at
+	}
+	for _, k := range []string{"xhttpSettings", "splithttpSettings"} {
+		if xhttp, ok := stream[k].(map[string]any); ok {
+			xhttp = leg(xhttp)
+			if extra, ok := xhttp["extra"].(map[string]any); ok {
+				xhttp["extra"] = leg(extra)
+			}
+			stream[k] = xhttp
+		}
+	}
+	return stream
 }
 
 // withoutBinds drops an interface or a local address of the computer the server came from.

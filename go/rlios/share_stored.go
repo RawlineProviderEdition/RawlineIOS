@@ -317,6 +317,7 @@ func storedOpenConnect(out map[string]any) {
 
 // xrayFromStored is fromStored for a server of Xray's: XDNS resolvers are kept beside its settings.
 func xrayFromStored(in map[string]any) map[string]any {
+	in = xrayNames(in)
 	stream, ok := in["streamSettings"].(map[string]any)
 	if !ok {
 		return in
@@ -329,7 +330,7 @@ func xrayFromStored(in map[string]any) map[string]any {
 	}
 	stream = out["streamSettings"].(map[string]any)
 	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
-		if deleteFold(sockopt, "interface"); len(sockopt) == 0 {
+		if delete(sockopt, "interface"); len(sockopt) == 0 {
 			delete(stream, "sockopt")
 		}
 	}

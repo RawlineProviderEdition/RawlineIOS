@@ -46,6 +46,11 @@ struct MRTTMonitoringView: View {
             if self.monitor === monitor { self.monitor = nil }
             Task.detached { monitor.close() }
         }
+        // Leaving breaks off a connection that is still being made, too.
+        await withTaskCancellationHandler { await follow(monitor) } onCancel: { Task.detached { monitor.close() } }
+    }
+
+    private func follow(_ monitor: RliosAdminMonitor) async {
         // A server that does not answer is asked less and less often.
         var pause = 3
         while !Task.isCancelled {
@@ -137,7 +142,7 @@ struct MRTTMonitoringView: View {
                 logError = nil
             } else if answer["old"] != nil {
                 old = true
-            } else {
+            } else if self.monitor === monitor || answer["refused"] != nil { // else the screen was left meanwhile
                 logError = answer["error"] as? String
                 if answer["refused"] != nil { error = logError; logError = nil; refused = true }
             }

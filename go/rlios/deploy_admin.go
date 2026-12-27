@@ -55,6 +55,7 @@ func (a AdminAccess) hashes() []string {
 }
 
 type adminClient struct {
+	ctx    context.Context
 	s      deployServer
 	http   *http.Client
 	base   string
@@ -64,6 +65,11 @@ type adminClient struct {
 var errAdminPin = errors.New("сертификат сервера не совпадает с сохранённым")
 
 func newAdminClient(serverJSON string) (*adminClient, error) {
+	return openAdminClient(context.Background(), serverJSON)
+}
+
+// openAdminClient connects; the end of ctx breaks off the connecting, and what goes over the connection later.
+func openAdminClient(parent context.Context, serverJSON string) (*adminClient, error) {
 	s, err := parseDeployServer(serverJSON)
 	if err != nil {
 		return nil, err
@@ -97,23 +103,34 @@ func newAdminClient(serverJSON string) (*adminClient, error) {
 		},
 	}
 	transport := &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: false, ResponseHeaderTimeout: 15 * time.Second}
-	c := &adminClient{s: s, closer: transport.CloseIdleConnections}
+	ctx, cancel := context.WithCancel(parent)
+	c := &adminClient{ctx: ctx, s: s, closer: func() { cancel(); transport.CloseIdleConnections() }}
 	host := strings.Trim(s["host"], "[]")
 	if s["kind"] == "mrtt" {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		r := &deployRun{ctx: ctx, cancel: cancel, l: silentListener{}, s: s, trust: make(chan bool), answer: make(chan int)}
 		if s["hostKey"] == "" {
 			cancel()
 			return nil, errors.New("сервер MRTT не установлен из приложения")
 		}
-		if err := r.connect(); err != nil {
+		context.AfterFunc(ctx, func() { // the SSH handshake looks at no context
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.conn != nil {
+				_ = r.conn.Close()
+			}
+		})
+		// Two minutes to connect in; the connection itself lives until closer.
+		limit := time.AfterFunc(2*time.Minute, cancel)
+		err := r.connect()
+		limit.Stop()
+		if err != nil {
 			cancel()
 			return nil, err
 		}
 		transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 			return r.client.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		}
-		c.closer = func() { transport.CloseIdleConnections(); _ = r.client.Close(); cancel() }
+		c.closer = func() { cancel(); transport.CloseIdleConnections(); _ = r.client.Close() }
 	}
 	c.base = "https://" + net.JoinHostPort(host, strconv.Itoa(port))
 	c.http = &http.Client{Transport: transport, Timeout: 30 * time.Second,
@@ -135,9 +152,9 @@ func (c *adminClient) send(path string, form url.Values) (*http.Response, error)
 	var req *http.Request
 	var err error
 	if form == nil {
-		req, err = http.NewRequest(http.MethodGet, c.base+path, nil)
+		req, err = http.NewRequestWithContext(c.ctx, http.MethodGet, c.base+path, nil)
 	} else {
-		req, err = http.NewRequest(http.MethodPost, c.base+path, bytes.NewBufferString(form.Encode()))
+		req, err = http.NewRequestWithContext(c.ctx, http.MethodPost, c.base+path, bytes.NewBufferString(form.Encode()))
 		if req != nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
@@ -181,7 +198,7 @@ func (c *adminClient) callJSON(path string, body map[string]any) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, c.base+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}

@@ -141,6 +141,7 @@ func TestStoredMrttAccess(t *testing.T) {
 		account, provider string
 	}{
 		"access":          {map[string]any{"provider": "vk", "server_access": access}, "", "vk"},
+		"access, unsaid":  {map[string]any{"provider": "vk", "server_access": jsonText(map[string]any{"pin": pin}), "use_server": true, "binding": ""}, "", "vk"},
 		"access, own":     {map[string]any{"provider": "max", "server_access": access, "use_server": false}, "max", ""},
 		"access, teams":   {map[string]any{"provider": "teams", "server_access": access, "use_server": true}, "teams", ""},
 		"binding":         {map[string]any{"provider": "max", "binding": both, "use_server": true}, "", "max"},

@@ -197,7 +197,7 @@ func (r *deployRun) connect() error {
 	}
 	r.mu.Lock()
 	r.conn = conn
-	stopping := r.stopping
+	stopping := r.stopping || r.ctx.Err() != nil
 	r.mu.Unlock()
 	if stopping {
 		_ = conn.Close()
