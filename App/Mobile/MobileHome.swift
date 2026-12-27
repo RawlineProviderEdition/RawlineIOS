@@ -101,7 +101,7 @@ struct MobileHomeView: View {
             .task(id: vpn.status) { await poll() }
             .onChange(of: vpn.status) { status in
                 // A new connection (or none) has another exit: the last check no longer holds.
-                if status != .connected { store.clearCurrentConnection() }
+                if status != .connected { store.clearCurrentConnection(); StatsModel.forget() }
                 if status == .connected, store.settings.stats { stats.start(secret: store.settings.apiSecret, connections: false) } else { stats.stop() }
             }
             .onAppear {

@@ -78,6 +78,19 @@ final class StatsModel: ObservableObject {
     @Published private(set) var loaded = false
     private var tasks: [Task<Void, Never>] = []
     private var tick = 0
+    /// What the screens that show the list saw last: they open with it while the tunnel is asked again.
+    private struct Seen { let connections: [Connection]; let history: [Point]; let totalUp: Int64; let totalDown: Int64 }
+    private static var seen: Seen?
+
+    init(resuming: Bool = false) {
+        guard resuming, let seen = Self.seen else { return }
+        (connections, history, totalUp, totalDown) = (seen.connections, seen.history, seen.totalUp, seen.totalDown)
+        tick = seen.history.last?.id ?? 0
+        loaded = true
+    }
+
+    /// Another connection has nothing of the last one's.
+    static func forget() { seen = nil }
 
     /// `connections` false: the speed alone. The tunnel writes out every connection for each read of the list,
     /// memory it is short of, so only the screens that show the list ask for it.
@@ -104,6 +117,8 @@ final class StatsModel: ObservableObject {
         if down != 0 { down = 0 }
     }
 
+    static let unavailable = String(localized: "Статистика недоступна: VPN не подключён или статистика выключена в настройках")
+
     private func traffic(secret: String) async {
         while !Task.isCancelled {
             do {
@@ -122,7 +137,7 @@ final class StatsModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             } catch {
                 if Task.isCancelled { return }
-                self.error = String(localized: "Статистика недоступна: VPN не подключён или статистика выключена в настройках")
+                self.error = Self.unavailable
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
@@ -164,6 +179,7 @@ final class StatsModel: ObservableObject {
         resumed = false
         connections = fresh
         loaded = true
+        Self.seen = Seen(connections: fresh, history: history, totalUp: totalUp, totalDown: totalDown)
     }
 
     func close(_ id: String?, secret: String) async {
@@ -181,14 +197,21 @@ final class StatsModel: ObservableObject {
 
 struct StatsView: View {
     @EnvironmentObject private var store: ProfileStore
-    @StateObject private var model = StatsModel()
+    @EnvironmentObject private var vpn: VPNController
+    @StateObject private var model = StatsModel(resuming: true)
     @State private var filter = ""
     @AppStorage("show-closed-connections") private var showClosed = true
 
+    /// Known before the tunnel is asked, or the line would push the rows down a moment after the screen opens.
+    private var message: String? {
+        guard !model.loaded, vpn.status != .connected || !store.settings.stats else { return model.error }
+        return StatsModel.unavailable
+    }
+
     var body: some View {
         List {
-            if let error = model.error {
-                Text(error).font(.footnote).foregroundStyle(.secondary)
+            if let message {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
             }
             Section("Скорость") {
                 HStack {

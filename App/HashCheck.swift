@@ -53,7 +53,10 @@ final class HashCheckModel: ObservableObject {
     private var callback: HashCallback?
 
     /// Its rows are there before the check starts.
-    init(_ profile: StoredProfile) { rows = Self.waiting(RliosProfileHashes(profile.json)) }
+    init(_ profile: StoredProfile) {
+        rows = Self.waiting(RliosProfileHashes(profile.json))
+        running = !rows.isEmpty
+    }
 
     private static func waiting(_ hashes: String) -> [Row] { Array(repeating: Row(), count: hashes.split(separator: ",").count) }
 

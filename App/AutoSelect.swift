@@ -88,8 +88,9 @@ struct AutoSelectView: View {
             if let error = running == nil ? String(localized: "Подключитесь к группе автовыбора") : model.error {
                 Section { Text(error).foregroundStyle(.secondary) }.mobileRow()
             }
-            if let now = model.now {
-                Section("Сейчас используется") { Text(now).font(.headline) }.mobileRow()
+            // There from the start: the list below does not move when the core says which one it is.
+            if running != nil, model.error == nil {
+                Section("Сейчас используется") { Text(model.now ?? "…").font(.headline) }.mobileRow()
             }
             Section {
                 ForEach(members) { member in
@@ -119,7 +120,7 @@ struct AutoSelectView: View {
                     guard let profile = store.selected else { return }
                     Task { await model.probe(profile: profile, secret: store.settings.apiSecret, states: vpn.autoSelectStates()) }
                 }
-                .disabled(model.testing || model.members.isEmpty)
+                .disabled(model.testing || members.isEmpty)
             } header: {
                 Text("Серверы группы")
             } footer: {

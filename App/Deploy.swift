@@ -109,7 +109,10 @@ struct DeployListView: View {
         .onAppear(perform: reload)
     }
 
-    private func reload() { list.servers = DeployStore.all() }
+    private func reload() {
+        let saved = DeployStore.all()
+        if saved != list.servers { list.servers = saved }
+    }
 }
 
 private struct IdentifiedServer: Identifiable, Hashable {
@@ -467,10 +470,15 @@ struct DeployRunView: View {
 
 struct FreeturnClientsView: View {
     let server: [String: String]
-    @State private var clients: [[String: Any]] = []
-    @State private var loading = true // it asks the server as it opens
-    @State private var message: String?
+    @StateObject private var page: ServerPage<[[String: Any]]>
     @State private var newName = ""
+
+    init(server: [String: String]) {
+        self.server = server
+        _page = StateObject(wrappedValue: ServerPage("clients", server))
+    }
+
+    private var clients: [[String: Any]] { page.answer ?? [] }
 
     var body: some View {
         List {
@@ -483,77 +491,73 @@ struct FreeturnClientsView: View {
                             Text(clients[i]["ip"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Ссылка") { call { UIPasteboard.general.string = try link(name) } }
+                        Button("Ссылка") { call { json in
+                            let text = try Self.link(json, name)
+                            await MainActor.run { UIPasteboard.general.string = text }
+                        } }
                     }
                     .swipeActions {
                         if (clients[i]["self"] as? Bool) != true {
-                            Button("Удалить", role: .destructive) { call { try remove(name) } }
+                            Button("Удалить", role: .destructive) { call { json in try Self.remove(json, name) } }
                         }
                     }
                 }
             } footer: {
-                if let message { Text(message) }
+                if let message = page.message { Text(message) }
             }
             Section("Новый клиент") {
                 TextField("Имя", text: $newName).textInputAutocapitalization(.never)
                 Button("Добавить и скопировать ссылку") {
                     let name = newName
-                    call { UIPasteboard.general.string = try add(name) }
-                }.disabled(newName.isEmpty || loading)
+                    call { json in
+                        let text = try Self.add(json, name)
+                        await MainActor.run { UIPasteboard.general.string = text }
+                    }
+                }.disabled(newName.isEmpty || page.busy)
             }
         }
+        .serverPage(ready: page.ready, loading: page.loading)
         .mobileForm()
         .navigationTitle("Клиенты FreeTurn")
-        .overlay { if loading { ProgressView() } }
-        .task { call {} }
+        .task {
+            let json = self.json
+            await page.refresh { try Self.list(json) }
+        }
     }
 
     private var json: String { DeployStore.json(server) }
 
-    private func link(_ name: String) throws -> String {
+    nonisolated private static func link(_ json: String, _ name: String) throws -> String {
         var error: NSError?
         let value = RliosFreeturnClientLink(json, name, &error)
         if let error { throw error }
         return value
     }
 
-    private func add(_ name: String) throws -> String {
+    nonisolated private static func add(_ json: String, _ name: String) throws -> String {
         var error: NSError?
         let value = RliosFreeturnAddClient(json, name, &error)
         if let error { throw error }
         return value
     }
 
-    private func remove(_ name: String) throws {
+    nonisolated private static func remove(_ json: String, _ name: String) throws {
         var error: NSError?
         _ = RliosFreeturnRemoveClient(json, name, &error)
         if let error { throw error }
     }
 
+    nonisolated private static func list(_ json: String) throws -> [[String: Any]] {
+        var error: NSError?
+        let raw = RliosFreeturnClients(json, &error)
+        if let error { throw error }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [[String: Any]] ?? []
+    }
+
     /// Runs an SSH call off the main thread, then reloads the list.
-    private func call(_ action: @escaping () throws -> Void) {
-        loading = true
+    private func call(_ action: @escaping @Sendable (String) async throws -> Void) {
         let json = self.json
-        Task.detached {
-            var text: String?
-            // nil when the request failed: the list on screen stays as it was.
-            var list: [[String: Any]]?
-            do {
-                try action()
-                var error: NSError?
-                let raw = RliosFreeturnClients(json, &error)
-                if let error { throw error }
-                list = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [[String: Any]] ?? []
-            } catch {
-                text = error.localizedDescription
-            }
-            let result = list, note = text
-            await MainActor.run {
-                if let result { clients = result }
-                message = note
-                loading = false
-            }
-        }
+        Task { await page.act { try await action(json); return try Self.list(json) } }
     }
 }
 
@@ -561,14 +565,18 @@ struct FreeturnClientsView: View {
 /// traffic and bound devices; a qWDTT access gives its qwdtt:// link.
 struct AdminAccessView: View {
     let server: [String: String]
-    @State private var accesses: [[String: Any]] = []
-    @State private var loading = true // it asks the server as it opens
-    @State private var message: String?
+    @StateObject private var page: ServerPage<[[String: Any]]>
     @State private var label = ""
     @State private var hashes = ""
     @State private var days = 30
     @State private var devices = 1
 
+    init(server: [String: String]) {
+        self.server = server
+        _page = StateObject(wrappedValue: ServerPage("accesses", server))
+    }
+
+    private var accesses: [[String: Any]] { page.answer ?? [] }
     private var isMRTT: Bool { server["kind"] == "mrtt" }
 
     var body: some View {
@@ -578,7 +586,7 @@ struct AdminAccessView: View {
                     row(accesses[i])
                 }
             } footer: {
-                if let message { Text(message) }
+                if let message = page.message { Text(message) }
             }
             Section("Новый доступ") {
                 TextField("Имя", text: $label)
@@ -590,21 +598,26 @@ struct AdminAccessView: View {
                 Stepper("Устройств: \(devices)", value: $devices, in: 1...50)
                 Button("Создать") {
                     let (l, h, d, n) = (label, hashes, days, devices)
-                    call {
+                    call { json in
                         var error: NSError?
                         let out = RliosAdminCreate(json, l, h, d, n, &error)
                         if let error { throw error }
                         if let link = Self.decode(out)?["link"] as? String, !link.isEmpty { await MainActor.run { UIPasteboard.general.string = link } }
                         await MainActor.run { label = "" }
                     }
-                }.disabled(loading || (!isMRTT && hashes.isEmpty))
+                }.disabled(page.busy || (!isMRTT && hashes.isEmpty))
             }
         }
+        .serverPage(ready: page.ready, loading: page.loading)
         .mobileForm()
         .navigationTitle("Доступы")
-        .overlay { if loading { ProgressView() } }
-        .refreshable { call {} }
-        .task { call {} }
+        .refreshable { await refresh() }
+        .task { await refresh() }
+    }
+
+    private func refresh() async {
+        let json = self.json
+        await page.refresh { try Self.list(json) }
     }
 
     @ViewBuilder private func row(_ a: [String: Any]) -> some View {
@@ -625,14 +638,14 @@ struct AdminAccessView: View {
                 Button { UIPasteboard.general.string = link } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
             }
             Button(off ? "Включить" : "Выключить") {
-                call {
+                call { json in
                     var error: NSError?
                     _ = RliosAdminSetActive(json, password, off, &error)
                     if let error { throw error }
                 }
             }
             Button("Продлить на 30 дней") {
-                call {
+                call { json in
                     var error: NSError?
                     _ = RliosAdminUpdate(json, password, #"{"days":30}"#, &error)
                     if let error { throw error }
@@ -640,7 +653,7 @@ struct AdminAccessView: View {
             }
             ForEach(a["device_ids"] as? [String] ?? [], id: \.self) { device in
                 Button("Отвязать \(device.prefix(8))…") {
-                    call {
+                    call { json in
                         var error: NSError?
                         _ = RliosAdminUnbind(json, password, device, &error)
                         if let error { throw error }
@@ -648,7 +661,7 @@ struct AdminAccessView: View {
                 }
             }
             Button("Удалить", role: .destructive) {
-                call {
+                call { json in
                     var error: NSError?
                     _ = RliosAdminDelete(json, password, &error)
                     if let error { throw error }
@@ -659,33 +672,20 @@ struct AdminAccessView: View {
 
     private var json: String { DeployStore.json(server) }
 
-    static func decode(_ text: String) -> [String: Any]? {
+    nonisolated static func decode(_ text: String) -> [String: Any]? {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
     }
 
+    nonisolated static func list(_ json: String) throws -> [[String: Any]] {
+        var error: NSError?
+        let raw = RliosAdminList(json, &error)
+        if let error { throw error }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [[String: Any]] ?? []
+    }
+
     /// Runs an admin call off the main thread, then reloads the list.
-    private func call(_ action: @escaping () async throws -> Void) {
-        loading = true
+    private func call(_ action: @escaping @Sendable (String) async throws -> Void) {
         let json = self.json
-        Task.detached {
-            var text: String?
-            // nil when the request failed: the list on screen stays as it was.
-            var list: [[String: Any]]?
-            do {
-                try await action()
-                var error: NSError?
-                let raw = RliosAdminList(json, &error)
-                if let error { throw error }
-                list = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [[String: Any]] ?? []
-            } catch {
-                text = error.localizedDescription
-            }
-            let result = list, note = text
-            await MainActor.run {
-                if let result { accesses = result }
-                message = note
-                loading = false
-            }
-        }
+        Task { await page.act { try await action(json); return try Self.list(json) } }
     }
 }

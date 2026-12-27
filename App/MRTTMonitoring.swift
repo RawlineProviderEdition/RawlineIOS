@@ -16,6 +16,13 @@ struct MRTTMonitoringView: View {
     @State private var log: [String]?
     @State private var logError: String?
     @State private var logBusy = false
+    /// The server has answered since the screen opened; until then the figures are the last visit's.
+    @State private var asked = false
+
+    init(server: [String: String]) {
+        self.server = server
+        _state = State(initialValue: ServerAnswers.last(ServerAnswers.key("monitoring", server)))
+    }
 
     var body: some View {
         List {
@@ -32,9 +39,9 @@ struct MRTTMonitoringView: View {
                 if state != nil { logSection }
             }
         }
+        .serverPage(ready: state != nil || error != nil || old, loading: !asked)
         .mobileForm()
         .navigationTitle("Мониторинг и журнал")
-        .overlay { if state == nil, error == nil, !old { MobileSpinner(size: 28) } }
         // Off the screen or in the background the task is cancelled, and the connection closed with it.
         .task(id: phase == .background || refused) { if phase != .background, !refused { await poll() } }
     }
@@ -55,6 +62,7 @@ struct MRTTMonitoringView: View {
         var pause = 3
         while !Task.isCancelled {
             let answer = await Self.ask { monitor.state() }
+            if answer["closed"] == nil { asked = true }
             // Kept even when the screen has just gone to the background: coming back must not log in again.
             if answer["refused"] != nil { error = answer["error"] as? String; refused = true; return }
             if Task.isCancelled { return }
@@ -63,7 +71,13 @@ struct MRTTMonitoringView: View {
                 error = text
                 pause = min(pause * 2, 60)
             } else {
-                state = answer
+                // The server counts the speeds between two requests: until the second the last ones stay.
+                var new = answer
+                if answer["rates"] as? Bool != true, let state, state["rates"] as? Bool == true {
+                    for key in ["rates", "cpu_percent", "tunnel_down_bps", "tunnel_up_bps", "net_in_bps", "net_out_bps"] { new[key] = state[key] }
+                }
+                state = new
+                ServerAnswers.keep(new, ServerAnswers.key("monitoring", server))
                 error = nil
                 pause = 3
             }
@@ -111,7 +125,7 @@ struct MRTTMonitoringView: View {
     private var logSection: some View {
         Section {
             Button(log == nil ? LocalizedStringKey("Показать журнал") : LocalizedStringKey("Обновить журнал")) { loadLog() }
-                .disabled(logBusy || monitor == nil)
+                .disabled(logBusy || refused)
             if let logError { Text(verbatim: logError).font(.footnote).foregroundStyle(palette.bad) }
             if let log {
                 if log.isEmpty {

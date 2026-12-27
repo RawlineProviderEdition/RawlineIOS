@@ -425,7 +425,8 @@ def s3(core: Path):
     edit("uploadJob{path: path, data: encrypted}:", "uploadJob{path: path, data: encrypted, size: len(ch.data)}:")
     # The queue was closed while a flush could still be sending to it, which is a panic. Its workers see the end themselves.
     edit("\tfor job := range c.uploadQueue {\n\t\tt0 := time.Now()\n",
-         "\tfor {\n\t\tvar job uploadJob\n\t\tselect {\n\t\tcase job = <-c.uploadQueue:\n\t\tcase <-c.closed:\n\t\t\treturn\n\t\t}\n\t\tt0 := time.Now()\n")
+         "\tfor {\n\t\tvar job uploadJob\n\t\tselect {\n\t\tcase job = <-c.uploadQueue:\n\t\tcase <-c.closed:\n"
+         "\t\t\tselect { // the last of what was written still goes up\n\t\t\tcase job = <-c.uploadQueue:\n\t\t\tdefault:\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\tt0 := time.Now()\n")
     edit("\t\terr := c.uploadWithTimeout(job.path, job.data)\n",
          "\t\terr := c.uploadWithTimeout(job.path, job.data)\n\t\tc.writeMu.Lock()\n\t\tc.pending -= job.size\n\t\tc.writeMu.Unlock()\n\t\tc.writeCond.Broadcast()\n")
     edit("\t\tclose(c.uploadQueue)\n\t\tc.uploadWg.Wait()\n\t\tc.readCond.Broadcast()\n",
@@ -501,6 +502,9 @@ func (c *Conn) wake() {
     replace(grow, f"growthMost   = {STREAM_FAST - STREAM_START} ", f"growthMost   = {MB} ")
     replace(grow, f"growthBudget = {FAST_TOTAL}\n", f"growthBudget = {4 * MB}\n")
     replace(grow, "growthPace   = time.Second ", "growthPace   = 5 * time.Second ")
+    # Its own min is for uint32 alone, and its go.mod is older than the built-in one.
+    replace(grow, "\tmore := min(window, growthMost-g.extra)\n",
+            "\tmore := window\n\tif left := growthMost - g.extra; more > left {\n\t\tmore = left\n\t}\n")
     stream = yamux / "stream.go"
     replace(stream, "\trecvBuf  *bytes.Buffer\n", "\trecvBuf  *frames\n\tgrowth   streamGrowth // RawlineIOS (growth.go), guarded by recvLock\n")
     replace(stream, "\tn, _ = s.recvBuf.Read(b)\n", "\tn, _ = s.recvBuf.Read(b)\n\ts.growth.read(n, s.recvBuf.Len() == 0)\n")

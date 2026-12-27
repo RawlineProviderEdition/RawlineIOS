@@ -192,7 +192,7 @@ struct CurrentConnectionsView: View {
     @EnvironmentObject private var vpn: VPNController
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var phase
-    @StateObject private var model = StatsModel()
+    @StateObject private var model = StatsModel(resuming: true)
     @State private var expanded: Set<String> = []
     @AppStorage("show-closed-connections") private var showClosed = true
     @State private var choosing = false
