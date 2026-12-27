@@ -306,10 +306,23 @@ func startProbeCarriers(ctx context.Context, specs []CarrierSpec) (func(), error
 	if len(specs) == 0 {
 		return nil, nil
 	}
+	hasOlcRTC := false
+	for _, spec := range specs {
+		if spec.Kind == "olcrtc" {
+			hasOlcRTC = true
+			break
+		}
+	}
+	if hasOlcRTC {
+		setOlcRTCProbeProtector(true)
+	}
 	var started []Carrier
 	stop := func() {
 		for _, c := range started {
 			_ = c.Close()
+		}
+		if hasOlcRTC {
+			setOlcRTCProbeProtector(false)
 		}
 	}
 	for _, spec := range specs {

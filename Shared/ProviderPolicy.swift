@@ -445,7 +445,7 @@ struct ManagedLedger: Codable, Equatable {
 
 /// Locked Provider Edition subscription request identity (User-Agent, HWID, strict TLS).
 enum RequestIdentity {
-    static let defaultUserAgentBase = "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92"
+    static let defaultUserAgentBase = "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92"
     static let sendHWID = true
     static let allowInsecureRequests = false
 

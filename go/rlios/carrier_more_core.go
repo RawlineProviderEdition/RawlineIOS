@@ -22,3 +22,19 @@ func init() {
 	// RawlineMobile's DNS tunnel helper with slipstream-client in process (RlSlipstream.framework).
 	registerProgram("slipstream", dnstun.Run, configFlag("--rawline-config"), nil)
 }
+
+// setOlcRTCProbeProtector pins olcRTC's sockets to the active physical interface
+// during app-process probes when a VPN tunnel is active on the device, or clears
+// the protector when inactive.
+func setOlcRTCProbeProtector(active bool) {
+	if !active {
+		olcrtc.SetSocketProtector(nil)
+		return
+	}
+	olcrtc.SetSocketProtector(func(fd int) bool {
+		if !hasActiveVPNInterface() {
+			return true
+		}
+		return bindSocketFDToPhysicalInterface(fd, currentProbeInterface())
+	})
+}

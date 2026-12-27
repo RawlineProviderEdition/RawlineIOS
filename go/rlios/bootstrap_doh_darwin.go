@@ -24,9 +24,32 @@ func isVirtualOrTunnelInterface(name string) bool {
 	return false
 }
 
+func interfaceHasRoutableIP(iface *net.Interface) bool {
+	if iface == nil {
+		return false
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
+			return true
+		}
+	}
+	return false
+}
+
 func activePhysicalInterface(preferred string) *net.Interface {
 	if preferred != "" && !isVirtualOrTunnelInterface(preferred) {
-		if iface, err := net.InterfaceByName(preferred); err == nil && iface.Flags&net.FlagUp != 0 {
+		if iface, err := net.InterfaceByName(preferred); err == nil && iface.Flags&net.FlagUp != 0 && interfaceHasRoutableIP(iface) {
 			return iface
 		}
 	}
@@ -42,24 +65,34 @@ func activePhysicalInterface(preferred string) *net.Interface {
 		if isVirtualOrTunnelInterface(iface.Name) {
 			continue
 		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			var ip net.IP
-			switch v := a.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			if ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
-				return iface
-			}
+		if interfaceHasRoutableIP(iface) {
+			return iface
 		}
 	}
 	return nil
+}
+
+// bindSocketFDToPhysicalInterface pins an unbound socket fd to the active physical
+// network interface via IP_BOUND_IF / IPV6_BOUND_IF so app-process carrier probes
+// (such as olcRTC) bypass any active VPN utun interface.
+func bindSocketFDToPhysicalInterface(fd int, preferred string) bool {
+	iface := activePhysicalInterface(preferred)
+	if iface == nil {
+		return true
+	}
+	idx := iface.Index
+	if sa, err := syscall.Getsockname(fd); err == nil {
+		switch sa.(type) {
+		case *syscall.SockaddrInet4:
+			return syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, darwinIPBoundIf, idx) == nil
+		case *syscall.SockaddrInet6:
+			return syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, darwinIPv6BoundIf, idx) == nil
+		}
+	}
+	if syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, darwinIPBoundIf, idx) == nil {
+		return true
+	}
+	return syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, darwinIPv6BoundIf, idx) == nil
 }
 
 // bootstrapDialControl binds pre-tunnel DoH sockets directly to the physical interface via

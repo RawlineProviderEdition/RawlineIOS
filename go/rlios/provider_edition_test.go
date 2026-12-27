@@ -125,7 +125,7 @@ func TestIncyAutoroutingFetchAndSizeCap(t *testing.T) {
 	}
 	client.Transport = tr
 
-	route, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/ok", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client)
+	route, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/ok", "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92", client)
 	if err != nil {
 		t.Fatalf("fetchRemoteAutoroutingWithClient ok failed: %v", err)
 	}
@@ -133,10 +133,10 @@ func TestIncyAutoroutingFetchAndSizeCap(t *testing.T) {
 		t.Fatalf("unexpected parsed route: %+v", route)
 	}
 
-	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/large", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
+	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/large", "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
 		t.Fatalf("expected oversized response to fail")
 	}
-	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/err", "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
+	if _, _, err := fetchRemoteAutoroutingWithClient("https://cdn.example.com/err", "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92", client); err == nil {
 		t.Fatalf("expected HTTP 500 response to fail")
 	}
 }

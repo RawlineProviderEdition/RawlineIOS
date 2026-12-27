@@ -829,17 +829,16 @@ final class ProfileStore: ObservableObject {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
-        let providers: [(String, String, String)] = [("https://ipwho.is/", "ip", "country_code"), ("https://ipinfo.io/json", "ip", "country")]
+        let providers: [(String, String)] = [("https://ipwho.is/", "country_code"), ("https://ipinfo.io/json", "country")]
         var failure = "нет ответа"
-        for (address, ipKey, countryKey) in providers {
+        for (address, countryKey) in providers {
             guard let url = URL(string: address) else { continue }
             do {
                 let (data, response) = try await session.data(from: url)
                 guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let ip = json[ipKey] as? String, !ip.isEmpty else { continue }
-                let country = json[countryKey] as? String ?? ""
-                return [ip, flag(country)].filter { !$0.isEmpty }.joined(separator: " · ")
+                      let country = json[countryKey] as? String, !country.isEmpty else { continue }
+                return flag(country)
             } catch {
                 failure = error.localizedDescription
             }

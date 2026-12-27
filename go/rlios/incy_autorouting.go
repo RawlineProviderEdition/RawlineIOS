@@ -156,6 +156,7 @@ func hasActiveVPNInterface() bool {
 		name := strings.ToLower(iface.Name)
 		isVPN := strings.HasPrefix(name, "utun") ||
 			strings.HasPrefix(name, "tun") ||
+			strings.HasPrefix(name, "ipsec") ||
 			strings.HasPrefix(name, "ppp") ||
 			strings.HasPrefix(name, "wg")
 		if !isVPN {

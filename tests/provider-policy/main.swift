@@ -113,9 +113,9 @@ func runTests() throws {
     nowSec += 31
     check(dedup.filterEligible([sub.id]) == [sub.id], "deduplicator allows after cooldown")
 
-    check(RequestIdentity.formatDefaultUserAgent(commitHash: nil) == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", "base UA without hash")
-    check(RequestIdentity.formatDefaultUserAgent(commitHash: "abc1234") == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92-abc1234", "UA appends commit hash")
-    check(RequestIdentity.formatDefaultUserAgent(commitHash: "$(RAWLINE_BUILD_COMMIT_HASH)") == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", "UA ignores unexpanded Xcode var")
+    check(RequestIdentity.formatDefaultUserAgent(commitHash: nil) == "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92", "base UA without hash")
+    check(RequestIdentity.formatDefaultUserAgent(commitHash: "abc1234") == "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92-abc1234", "UA appends commit hash")
+    check(RequestIdentity.formatDefaultUserAgent(commitHash: "$(RAWLINE_BUILD_COMMIT_HASH)") == "Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92", "UA ignores unexpanded Xcode var")
 
     // 8. Managed subscription name sanitization & provider route display name
     var domainSub = Subscription(name: "yslgod.onlyme.lol", url: "https://yslgod.onlyme.lol/sub/secret")
