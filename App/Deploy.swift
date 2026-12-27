@@ -174,6 +174,7 @@ struct DeployEditorView: View {
                 Section {
                     NavigationLink("Доступы и устройства") { AdminAccessView(server: server) }
                     if kind == "mrtt" {
+                        NavigationLink("Мониторинг сервера") { MRTTMonitoringView(server: server) }
                         NavigationLink("Подписки (несколько узлов)") { MRTTSubscriptionsView(server: server) }
                     }
                 }

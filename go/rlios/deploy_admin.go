@@ -120,6 +120,16 @@ func newAdminClient(serverJSON string) (*adminClient, error) {
 }
 
 func (c *adminClient) call(path string, form url.Values) (map[string]any, error) {
+	resp, err := c.send(path, form)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return adminAnswer(resp)
+}
+
+// send asks with GET, or posts the form.
+func (c *adminClient) send(path string, form url.Values) (*http.Response, error) {
 	var req *http.Request
 	var err error
 	if form == nil {
@@ -134,12 +144,7 @@ func (c *adminClient) call(path string, form url.Values) (map[string]any, error)
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.s["adminToken"])
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return adminAnswer(resp)
+	return c.http.Do(req)
 }
 
 // adminAnswer reads an admin reply: an object, or nothing at all, which is a plain "done". Anything else (a
