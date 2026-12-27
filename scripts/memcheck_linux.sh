@@ -36,6 +36,8 @@ grep -oE 'aivpn://[A-Za-z0-9_=+/-]+' "$RUNNER_TEMP/aivpn.out" | head -1 > "$SERV
 # They open TUN interfaces, and need an address that is not the loopback.
 sudo ip addr add 203.0.113.1/32 dev lo
 bash "$ROOT/scripts/jitsi_for_memcheck.sh" "$SERVERS"
+# iOS has no huge pages, which count whole when a part of one is written.
+echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled > /dev/null
 # What the core holds before anything runs (Go's tables of the packages), and what the ones nearest to the limit hold.
 case "${PART:-0}" in
 0)

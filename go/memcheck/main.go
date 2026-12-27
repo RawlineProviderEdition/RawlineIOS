@@ -478,18 +478,16 @@ func peakOf(samples *[]uint64) uint64 {
 	return peak
 }
 
-// held is what the Go runtime took from the system and did not give back: the part of the footprint that is ours.
-// With a transport in Rust, its part too.
-func held() uint64 {
-	if withLibrary {
-		return anonymous("self")
-	}
+// held is what the system counts: the pages the process has written and not given back, as iOS's phys_footprint, and with
+// a transport in Rust its part too. The Go runtime's own sum has megabytes of tables that it asked for and never touched.
+func held() uint64 { return anonymous("self") + native() }
+
+// reserved is that sum. It cannot see what the Rust transports in the same process hold.
+func reserved() uint64 {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	return m.Sys - m.HeapReleased + native()
 }
-
-var withLibrary = strings.HasPrefix(filepath.Base(self), "memcheck-")
 
 // WARP=1 measures every sample with WARP for all traffic behind it (the app's setting): WireGuard inside the server.
 var (
@@ -663,6 +661,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 	}
 
 	var peaks []uint64
+	var asked uint64
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
@@ -672,6 +671,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 				return
 			case <-time.After(100 * time.Millisecond):
 				now := held()
+				asked = max(asked, reserved())
 				if os.Getenv("HEAP") != "" && now > peakOf(&peaks)+1<<20 {
 					detail(s.name, "new peak")
 					heap(".peak")
@@ -772,8 +772,8 @@ func client(s sample, originAddr string, mixedPort int) error {
 	if down.Load() == 0 && envInt("DOWN", 6) > 0 || up.Load() == 0 {
 		verdict = "STALLED"
 	}
-	fmt.Printf("%-22s idle %5.1f  %d paused %5.1f  peak %5.1f MB   down %6.0f up %6.0f Mbit/s  udp %2d/%d  %s\n",
-		s.name, mb(idle), stalled, mb(paused), mb(peak), downRate, upRate, answered.Load(), flows, verdict)
+	fmt.Printf("%-22s idle %5.1f  %d paused %5.1f  peak %5.1f MB (asked for %5.1f)   down %6.0f up %6.0f Mbit/s  udp %2d/%d  %s\n",
+		s.name, mb(idle), stalled, mb(paused), mb(peak), mb(asked), downRate, upRate, answered.Load(), flows, verdict)
 	stopPhone()
 	if verdict == "STALLED" {
 		fmt.Printf("--- %s stalled: down %d, up %d bytes, %d goroutines; the transport said:\n%s\n---\n", s.name, down.Load(), up.Load(), runtime.NumGoroutine(), transportSaid)

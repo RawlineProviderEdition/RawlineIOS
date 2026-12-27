@@ -782,7 +782,7 @@ import (
 const (
 	heldFirst = %(first)d // of one stream, in any case
 	heldMost  = %(most)d // of all
-	writeMost = 64 * 1024 // handed to the reader at a time
+	writeMost = 16 * 1024 // handed to the reader at a time
 	sendMost  = 500 // packets on their way from one stream
 )
 
@@ -827,7 +827,7 @@ func (h *holding) refuses(n int) bool {
 
 
 def arq_held() -> str:
-    return ARQ_HELD % {"first": 64 * KB, "most": 3 * MB // 2}
+    return ARQ_HELD % {"first": 48 * KB, "most": 1 * MB}
 
 
 def arq_streams(carriers: Path):
@@ -896,6 +896,14 @@ func (c *Client) roomFor(n int) chan asyncReadPacket {
     if count != 7:
         raise ValueError(f"Pinned source changed; review {stats}: {count}")
     stats.write_text(text, encoding="utf-8", newline="\n")
+    # The answers seen, against a replay: 1.6 MB for 8192 of them. Half of a digest tells them apart as well.
+    seen = carriers / "cottendns/internal/client/response_replay.go"
+    replace(seen, "\tdigest  [sha256.Size]byte\n\texpires time.Time\n", "\tdigest  [16]byte\n\texpires int64\n")
+    replace(seen, "\tseen  map[[sha256.Size]byte]time.Time\n", "\tseen  map[[16]byte]int64\n")
+    replace(seen, "accept(digest [sha256.Size]byte, now time.Time) bool {\n", "accept(whole [sha256.Size]byte, now time.Time) bool {\n\tdigest := [16]byte(whole[:16])\n")
+    replace(seen, "make(map[[sha256.Size]byte]time.Time)", "make(map[[16]byte]int64)")
+    replace(seen, "ok && now.Before(expires) {", "ok && now.UnixNano() < expires {")
+    replace(seen, "expires := now.Add(c.ttl)\n", "expires := now.Add(c.ttl).UnixNano()\n")
     replace(carriers / "cottendns/internal/client/client.go", "\tresolverStatsMu    sync.RWMutex\n",
             "\tresolverPruned     time.Time // under resolverStatsMu\n\tresolverStatsMu    sync.RWMutex\n")
 
