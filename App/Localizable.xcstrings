@@ -2881,16 +2881,6 @@
         }
       }
     },
-    "TURN аккаунт": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TURN account"
-          }
-        }
-      }
-    },
     "Как в профиле": {
       "localizations": {
         "en": {
@@ -2937,16 +2927,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: %lld removed by country; the other servers do not fit the filter either, but were kept"
-          }
-        }
-      }
-    },
-    "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account profiles are no longer supported. Sign in to the account in the server’s settings: Edit → Add TURN account"
           }
         }
       }
@@ -3817,6 +3797,176 @@
           "stringUnit": {
             "state": "translated",
             "value": "The connection could not be closed"
+          }
+        }
+      }
+    },
+    "Источник TURN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TURN source"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind an account"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт VK": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a VK account"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт MAX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a MAX account"
+          }
+        }
+      }
+    },
+    "Развёрнуто": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "Свёрнуто": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "Вход в свой аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your account"
+          }
+        }
+      }
+    },
+    "Вход в свой аккаунт и группа для звонков": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your account and pick a group for calls"
+          }
+        }
+      }
+    },
+    "Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account is bound. To use it, choose it in “TURN source”."
+          }
+        }
+      }
+    },
+    "Через какой сервис идёт этот сервер. Выбор действует сразу и со следующего подключения. Привязка аккаунта источник не меняет. Привязанный аккаунт доступен всем серверам и остаётся в лаборатории аккаунтов, даже если удалить сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service this server goes through. The choice is saved at once and takes effect from the next connection. Binding an account does not change the source. A bound account is available to all servers and stays in the account lab even if the server is deleted."
+          }
+        }
+      }
+    },
+    "аккаунт отвязан: привяжите снова или выберите VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the account is unbound: bind it again or choose VK Teams"
+          }
+        }
+      }
+    },
+    "Как в профиле: ссылки на звонки или аккаунт сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As in the profile: call links or the server’s account"
+          }
+        }
+      }
+    },
+    "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account profiles are no longer supported. Sign in to the account in the server’s settings: Edit → the arrow of “TURN source”"
+          }
+        }
+      }
+    },
+    "Привяжите TURN аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN». После этого он появится здесь.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a TURN account in the server’s settings: Edit → the arrow of “TURN source”. It will then appear here."
+          }
+        }
+      }
+    },
+    "Аккаунты добавляются в настройках сервера: Изменить → стрелка у «Источника TURN». Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Привязка не меняет источник TURN: выберите аккаунт в самом сервере. Что берут новые серверы, задаётся в «Режимах по умолчанию для ретрансляторов». Чтобы удалить аккаунт, смахните его влево.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accounts are added in the server’s settings: Edit → the arrow of “TURN source”. They stay here even if the server is deleted and are available to all servers. Binding does not change the TURN source: choose the account in the server itself. What new servers take is set in “Default modes for relays”. To delete an account, swipe it left."
+          }
+        }
+      }
+    },
+    "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server’s VK account is unbound: sign in again in the server’s settings (Edit → the arrow of “TURN source”) or choose VK Teams there"
+          }
+        }
+      }
+    },
+    "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server’s MAX account is unbound: sign in again in the server’s settings (Edit → the arrow of “TURN source”) or choose VK Teams there"
           }
         }
       }

@@ -108,9 +108,9 @@ final class MAXAccountStore: ObservableObject {
         try reload()
         let wanted = slot ?? linkedSlots.first
         if let slot {
-            guard bindings[slot] != nil else { throw VKError(String(localized: "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → TURN аккаунт) или выберите там VK Teams")) }
+            guard bindings[slot] != nil else { throw VKError(String(localized: "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams")) }
         }
-        guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
+        guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → стрелка у «Источника TURN»)") }
         let key = chosen.renewKey ?? MaxRenewal.newKey()
         if chosen.renewKey == nil {
             chosen.renewKey = key

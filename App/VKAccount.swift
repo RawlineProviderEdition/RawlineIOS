@@ -144,17 +144,17 @@ final class VKAccountStore: ObservableObject {
                 token = now.token
             }
             guard let token else {
-                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → стрелка у «Источника TURN» → Войти заново."))
             }
             return ["token": token, "device_id": now.deviceID]
         }
         guard current.expires > Date() else {
-            throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
+            throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → стрелка у «Источника TURN»)")
         }
         return ["token": current.token, "device_id": current.deviceID]
     }
 
-    static let missing = "Нет аккаунта VK: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)"
+    static let missing = "Нет аккаунта VK: добавьте его в настройках сервера (Изменить → стрелка у «Источника TURN»)"
 
     private static func read(_ account: String) -> Session? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
@@ -221,7 +221,7 @@ enum VKAccountChoice {
         if let n = slot(for: profile), n > 0 {
             let store = VKAccountStore.slot(n)
             try store.reload()
-            guard store.session != nil else { throw VKError(String(localized: "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → TURN аккаунт) или выберите там VK Teams")) }
+            guard store.session != nil else { throw VKError(String(localized: "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams")) }
             return try await store.freshAccount()
         }
         guard let first = VKAccountStore.linked.first else { throw VKError(VKAccountStore.missing) }

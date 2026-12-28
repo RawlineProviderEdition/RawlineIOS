@@ -746,7 +746,7 @@ struct MobileHomeView: View {
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
         if TurnChoice.takes(profile) {
-            Button { leave { choosingTurn = profile } } label: { Label("TURN аккаунт", systemImage: "person.crop.circle") }
+            Button { leave { choosingTurn = profile } } label: { Label("Источник TURN", systemImage: "person.crop.circle") }
         }
         Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")

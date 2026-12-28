@@ -161,7 +161,7 @@ final class ProfileStore: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // The accounts profile of older versions holds tokens: it is no server, and no error may quote it.
         if trimmed.contains("rawline_accounts") {
-            message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → Добавить TURN аккаунт")
+            message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN»")
             return
         }
         // mrttsub:// links carry their servers in themselves: each becomes a subscription of its own, by the name it has.
