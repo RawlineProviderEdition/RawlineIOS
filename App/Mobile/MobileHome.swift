@@ -3,6 +3,28 @@ import RawlineCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The servers of the group on the screen, made once for each change of them: the screen is drawn anew with every ping,
+/// message and refresh, and went through the whole of a large subscription several times for each.
+@MainActor
+final class HomeServers {
+    private struct Key: Equatable { let version: Int, group: String, pinned: String, pings: Int }
+    private var key: Key?
+    private(set) var list: [StoredProfile] = []
+    private(set) var ids: [UUID] = []
+    private(set) var pins: Set<UUID> = []
+
+    func of(_ store: ProfileStore, group: String, pinned: String, byPing: Bool) -> HomeServers {
+        let now = Key(version: store.dbVersion, group: group, pinned: pinned, pings: byPing ? store.latencyVersion : -1)
+        guard now != key else { return self }
+        key = now
+        pins = Set(pinned.split(separator: ",").compactMap { UUID(uuidString: String($0)) })
+        let list = ServerOrder.shown(store.db.profiles, group: group, pins: pins, latency: byPing ? store.latency : nil)
+        self.list = list
+        ids = list.map(\.id)
+        return self
+    }
+}
+
 /// RawlineMobile's home screen (MobileHomeFragment, the new style): the corner menu and settings, the group picker and
 /// the plus, the connect orb with its captions, the current connection's check and speed, then the chosen group's
 /// servers as glass rows with their swipe actions.
@@ -17,6 +39,7 @@ struct MobileHomeView: View {
     // Held, not watched: only the views that show them redraw with their figures (MobileHomeLive.swift).
     @State private var stats = StatsModel()
     @State private var live = HomeLive()
+    @State private var servers = HomeServers()
     @State private var serverOrder = ReorderList()
     @State private var groupOrder = ReorderList()
     @State private var routeOrder = ReorderList()
@@ -62,22 +85,9 @@ struct MobileHomeView: View {
     private var groupTitle: String { subscription?.name ?? String(localized: "Список серверов") }
     private var pinned: Set<String> { Set(pinnedRaw.split(separator: ",").map(String.init)) }
 
-    private var profiles: [StoredProfile] {
-        var list = store.db.profiles.filter { ($0.group ?? "") == groupID }
-        // A subscription sorted by ping: tested servers fastest first, unreachable and untested after (stable).
-        if subscription?.sortRule == 1 {
-            func key(_ p: StoredProfile) -> Int {
-                guard let ms = store.latency[p.id] else { return Int.max }
-                return ms > 0 ? ms : Int.max - 1
-            }
-            list = list.enumerated().sorted { a, b in
-                let ka = key(a.element), kb = key(b.element)
-                return ka != kb ? ka < kb : a.offset < b.offset
-            }.map(\.element)
-        }
-        let pins = pinned
-        return list.filter { pins.contains($0.id.uuidString) } + list.filter { !pins.contains($0.id.uuidString) }
-    }
+    /// The group's servers in the order they are shown.
+    private var profiles: [StoredProfile] { shown.list }
+    private var shown: HomeServers { servers.of(store, group: groupID, pinned: pinnedRaw, byPing: subscription?.sortRule == 1) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -342,13 +352,13 @@ struct MobileHomeView: View {
         return FittedSheet {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Группы").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
-                    groupChoice(id: "", title: String(localized: "Список серверов"), count: store.db.profiles.filter { $0.group == nil }.count)
+                    groupChoice(id: "", title: String(localized: "Список серверов"), count: store.count(""))
                     ForEach(store.db.subscriptions) { sub in
                         // Swiped right: the ways to share it; left: delete (RawlineMobile's group picker).
                         SwipeRow(id: sub.id, open: $openGroupSwipe,
                                  leading: SubscriptionSwipe.leading(sub, store: store) { groupQR = $0 },
                                  trailing: SubscriptionSwipe.trailing(sub, store: store) { if groupID == sub.id.uuidString { groupID = "" } }) {
-                            groupChoice(id: sub.id.uuidString, title: sub.name, count: store.db.profiles.filter { $0.group == sub.id.uuidString }.count)
+                            groupChoice(id: sub.id.uuidString, title: sub.name, count: store.count(sub.id.uuidString))
                         }
                         .reorderable(sub.id, in: groupOrder)
                     }
@@ -647,10 +657,11 @@ struct MobileHomeView: View {
     // MARK: rows
 
     private var rows: some View {
-        let list = profiles, pins = pinned
+        let shown = shown, list = shown.list, pins = shown.pins
+        let chosen = store.selected?.id, chosenWarp = routeUsesWarp || warpForAll
         // A list kept by ping has no order of its own to change: its rows are held for the menu only.
-        serverOrder.ids = subscription?.sortRule == 1 ? [] : list.map(\.id)
-        serverOrder.compatible = { pins.contains($0.uuidString) == pins.contains($1.uuidString) }
+        serverOrder.ids = subscription?.sortRule == 1 ? [] : shown.ids
+        serverOrder.compatible = { pins.contains($0) == pins.contains($1) }
         serverOrder.move = { store.moveProfile($0, to: $1) }
         serverOrder.corner = MobilePalette.row + 10
         // Only the rows near the screen are built: a subscription may have hundreds.
@@ -660,7 +671,7 @@ struct MobileHomeView: View {
                     .font(.geologica(15)).foregroundStyle(palette.muted).padding(.top, 28)
             }
             ForEach(list) { profile in
-                let pin = pins.contains(profile.id.uuidString)
+                let pin = pins.contains(profile.id)
                 // RawlineMobile's server swipe: (automatic selection's state,) tests, IP and services, share; pin and delete.
                 SwipeRow(id: profile.id, open: $openSwipe, leading: (profile.type == "urltest" ? [
                     SwipeAction(symbol: "chart.xyaxis.line", color: Color(red: 105 / 255, green: 93 / 255, blue: 176 / 255)) { go(.autoSelect) },
@@ -678,9 +689,9 @@ struct MobileHomeView: View {
                         if let i = store.db.profiles.firstIndex(of: profile) { store.delete(at: IndexSet(integer: i), in: store.db.profiles) }
                     },
                 ]) {
-                    ServerRow(profile: profile, selected: profile.id == store.selected?.id, latency: store.latency[profile.id],
+                    ServerRow(profile: profile, selected: profile.id == chosen, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
-                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && (routeUsesWarp || warpForAll))) {
+                              warp: WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp)) {
                         editing = EditorTarget(profile: profile)
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
@@ -689,6 +700,8 @@ struct MobileHomeView: View {
                 .reorderable(profile.id, in: serverOrder) { menuProfile = profile }
             }
         }
+        // Another group is another list: hundreds of rows are not compared with hundreds of others.
+        .id(groupID)
         .padding(.top, 10)
     }
 
@@ -988,6 +1001,8 @@ struct SwipeRow<Content: View>: View {
     @State private var offset: CGFloat = 0
     @State private var choices: [Action]?
     @State private var drag: CGFloat = 0
+    /// The buttons are made when the row is first swiped, not for every row a list opens with.
+    @State private var swiped = false
 
     private let button: CGFloat = 62
     /// RawlineMobile's settle: 280 ms on PathInterpolator(.2, 0, .15, 1).
@@ -1009,13 +1024,13 @@ struct SwipeRow<Content: View>: View {
     var body: some View {
         ZStack {
             // Each side's buttons show only in the strip the row uncovers: the row's glass is translucent.
-            if !shownLeading.isEmpty {
+            if swiped, !shownLeading.isEmpty {
                 HStack(spacing: 6) { ForEach(shownLeading) { action in actionButton(action) } }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(x > 0 ? min(1, x / leftWidth) : 0)
                     .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
             }
-            if !trailing.isEmpty {
+            if swiped, !trailing.isEmpty {
                 HStack(spacing: 6) { ForEach(trailing) { action in actionButton(action) } }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .opacity(x < 0 ? min(1, -x / rightWidth) : 0)
@@ -1035,12 +1050,14 @@ struct SwipeRow<Content: View>: View {
         .background(RowProbeView(swipe: RowSwipe(
             allows: { x in offset != 0 || (x > 0 ? !shownLeading.isEmpty : !trailing.isEmpty) },
             changed: { x in
+                if !swiped { swiped = true }
                 var t = x
                 if shownLeading.isEmpty, offset + t > 0 { t = -offset }
                 if trailing.isEmpty, offset + t < 0 { t = -offset }
                 drag = t
             },
             ended: { x, speed in
+                swiped = true
                 // A quick flick opens a side as a long pull does.
                 let total = offset + drag + max(-60, min(60, speed * 0.06))
                 withAnimation(settle) {
@@ -1237,7 +1254,27 @@ extension View {
 /// The profile list's protocol line, as RawlineMobile's Outbound.displayProtocol: "VLESS / XHTTP / Reality",
 /// "Trojan / TCP / TLS"; protocols without a stream show their name alone ("Hysteria 2", "MRTT (VK)").
 enum ProtocolLabel {
+    private final class Made {
+        let json: String, label: String
+        init(_ json: String, _ label: String) { (self.json, self.label) = (json, label) }
+    }
+    private static let made: NSCache<NSUUID, Made> = {
+        let cache = NSCache<NSUUID, Made>()
+        cache.countLimit = 3000
+        return cache
+    }()
+
+    /// Kept while the server stays as it is: a list asks for it with every redraw, and it takes reading the whole JSON,
+    /// for an auto-select group that of all its servers.
     static func of(_ profile: StoredProfile) -> String {
+        let key = profile.id as NSUUID
+        if let hit = made.object(forKey: key), hit.json == profile.json { return hit.label }
+        let label = make(profile)
+        made.setObject(Made(profile.json, label), forKey: key)
+        return label
+    }
+
+    private static func make(_ profile: StoredProfile) -> String {
         guard let root = ProfileFormFields.object(profile.json) else { return ServerRow.protocolName(profile.type) }
         let out = root["outbound"] as? [String: Any] ?? [:]
         let xray = root["xray"] as? [String: Any]

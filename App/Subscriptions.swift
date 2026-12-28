@@ -25,7 +25,7 @@ struct SubscriptionView: View {
         _timeout = State(initialValue: sub.timeoutSeconds.map(String.init) ?? "")
     }
 
-    private var servers: Int { store.db.profiles.filter { $0.group == sub.id.uuidString }.count }
+    private var servers: Int { store.count(sub.id.uuidString) }
 
     var body: some View {
         Form {

@@ -8,7 +8,19 @@ final class ProfileStore: ObservableObject {
     /// The one store of the app process (the UI and the background subscription refresh).
     static let shared = ProfileStore()
 
-    @Published private(set) var db = ProfileDatabase.load()
+    @Published private(set) var db = ProfileDatabase.load() { didSet { dbVersion &+= 1 } }
+    /// Move on with every change of the servers and of the pings: what is made of them is made once (HomeServers).
+    private(set) var dbVersion = 0
+    private(set) var latencyVersion = 0
+    private var counts: (version: Int, groups: [String: Int]) = (-1, [:])
+
+    /// How many servers a group has; "" is the user's own.
+    func count(_ group: String) -> Int {
+        if counts.version != dbVersion {
+            counts = (dbVersion, db.profiles.reduce(into: [:]) { $0[$1.group ?? "", default: 0] += 1 })
+        }
+        return counts.groups[group] ?? 0
+    }
     @Published var settings = VPNSettings.load()
     @Published var message: String?
     /// The group an import has just gone to, for the home screen to show; `home`: from any screen above it too.
@@ -29,7 +41,7 @@ final class ProfileStore: ObservableObject {
     }
     @Published var offeredSet: ServerSet?
     /// Last URL-test result per profile: milliseconds, or -1 for a failure.
-    @Published private(set) var latency: [UUID: Int] = [:]
+    @Published private(set) var latency: [UUID: Int] = [:] { didSet { latencyVersion &+= 1 } }
     @Published private(set) var testing = false
     private var testCallback: URLTestCallback?
     /// Exit IP and country per profile ("203.0.113.5 · DE"), or the error.
@@ -78,15 +90,20 @@ final class ProfileStore: ObservableObject {
     /// their link: sing-box's REALITY failed "reality verification failed" where Xray connects.
     private func upgradeEngines() {
         var changed = false
-        for index in db.profiles.indices where db.profiles[index].type == "vless" && db.profiles[index].link != nil {
+        var profiles = db.profiles
+        // One that is on Xray already has nowhere to move: parsing hundreds of them held up every launch.
+        for index in profiles.indices where profiles[index].type == "vless" && profiles[index].link != nil && !profiles[index].json.contains("\"xray\":{") {
             var error: NSError?
-            let upgraded = RliosUpgradeProfile(db.profiles[index].json, &error)
+            let upgraded = RliosUpgradeProfile(profiles[index].json, &error)
             if error == nil, !upgraded.isEmpty {
-                db.profiles[index].json = upgraded
+                profiles[index].json = upgraded
                 changed = true
             }
         }
-        if changed { try? db.save() }
+        if changed {
+            db.profiles = profiles
+            try? db.save()
+        }
     }
 
     var selected: StoredProfile? {
@@ -95,7 +112,9 @@ final class ProfileStore: ObservableObject {
 
     func select(_ profile: StoredProfile) {
         db.selected = profile.id
-        persist()
+        guard !unread else { return }
+        // Nothing else has changed: the file of a large subscription is written without holding up the screen.
+        db.saveLater { [weak self] error in self?.message = error.localizedDescription }
     }
 
     func delete(at offsets: IndexSet, in list: [StoredProfile]) {
@@ -577,7 +596,9 @@ final class ProfileStore: ObservableObject {
         if testing { RliosStopURLTests() }
         testRun += 1
         let run = testRun
-        for profile in list { latency[profile.id] = nil }
+        var cleared = latency
+        for profile in list { cleared[profile.id] = nil }
+        latency = cleared
         pinging = Set(list.map(\.id))
         testing = true
         let callback = URLTestCallback(

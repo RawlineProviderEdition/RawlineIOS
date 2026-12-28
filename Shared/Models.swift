@@ -125,6 +125,10 @@ struct ProfileDatabase: Codable {
     private(set) static var unreadable = false
 
     static func load() -> ProfileDatabase {
+        writer.sync { read() }
+    }
+
+    private static func read() -> ProfileDatabase {
         let file = AppGroup.profilesFile
         guard FileManager.default.fileExists(atPath: file.path) else {
             unreadable = false
@@ -146,7 +150,19 @@ struct ProfileDatabase: Codable {
         }
     }
 
-    func save() throws {
+    /// Every write and read of the file, in the order they were asked for.
+    private static let writer = DispatchQueue(label: "app.rawline.ios.profiles", qos: .userInitiated)
+
+    func save() throws { try Self.writer.sync { try write() } }
+
+    /// Beside the screen; what is saved or read after it still comes after it.
+    func saveLater(_ failed: @escaping @MainActor (Error) -> Void) {
+        Self.writer.async {
+            do { try write() } catch { Task { @MainActor in failed(error) } }
+        }
+    }
+
+    private func write() throws {
         let data = try JSONEncoder().encode(self)
         try data.write(to: AppGroup.profilesFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

@@ -278,6 +278,10 @@ jobs:
         run: |
           swiftc App/RouteModels.swift App/SimpleRules.swift tests/simple-rules/main.swift -o "$RUNNER_TEMP/simple-rules"
           "$RUNNER_TEMP/simple-rules"
+      - name: A large subscription is listed at once
+        run: |
+          swiftc -O Shared/Models.swift Shared/AppGroup.swift App/ServerOrder.swift tests/server-order/main.swift -o "$RUNNER_TEMP/server-order"
+          "$RUNNER_TEMP/server-order"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

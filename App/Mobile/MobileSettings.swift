@@ -440,7 +440,7 @@ struct MobileSubscriptionsView: View {
 
     private func subtitle(_ sub: Subscription) -> String {
         if let error = sub.lastError { return error }
-        let count = store.db.profiles.filter { $0.group == sub.id.uuidString }.count
+        let count = store.count(sub.id.uuidString)
         var parts = [String(localized: "Серверов: \(count)")]
         if let updated = sub.updated { parts.append(updated.formatted(date: .numeric, time: .shortened)) }
         return parts.joined(separator: " · ")

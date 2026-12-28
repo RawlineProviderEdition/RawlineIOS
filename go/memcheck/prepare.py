@@ -92,11 +92,11 @@ var MemcheckLease func() (user, pass string, urls []string)
 for name in ("qwdtt", "mrtt", "wdttplus", "freeturn"):
     path = core / "carriers" / name / "reorder.go"
     text = path.read_text(encoding="utf-8")
-    assert "reorderHold = " in text and "reorderAckHold = " in text and text.count("import (\n") == 1, "reorder.go changed"
+    assert all(name + " " in text for name in ("reorderHold", "reorderAckHold", "reorderHoldLeast", "reorderHoldMost")) and text.count("import (\n") == 1, "reorder.go changed"
     path.write_text(text.replace("import (\n", 'import (\n\t"os"\n', 1) + """
 func init() {
 	if hold, err := time.ParseDuration(os.Getenv("MEMCHECK_HOLD")); err == nil {
-		reorderHold, reorderAckHold = hold, hold
+		reorderHold, reorderAckHold, reorderHoldLeast, reorderHoldMost = hold, hold, hold, hold
 	}
 }
 """, encoding="utf-8", newline="\n")
