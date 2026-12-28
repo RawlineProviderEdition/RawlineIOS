@@ -139,9 +139,16 @@ func RouteTest(configJSON, host string, port int, network, protocol string, ipVe
 var conditionNames = []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr", "ip_is_private",
 	"port", "port_range", "network", "protocol", "rule_set", "inbound", "ip_version", "network_type", "network_is_expensive", "type"}
 
+// Conditions of other systems, or of what the tester is not told: a full config may have them. Such a rule is not judged;
+// one with nothing else must not pass for a rule without conditions, which takes everything.
+var unjudgedNames = []string{"package_name", "package_name_regex", "process_name", "process_path", "process_path_regex", "user", "user_id",
+	"auth_user", "client", "clash_mode", "wifi_ssid", "wifi_bssid", "source_ip_cidr", "source_ip_is_private", "source_port", "source_port_range",
+	"source_mac_address", "source_hostname", "network_is_constrained", "interface_address", "network_interface_address",
+	"default_interface_address", "preferred_by", "geoip", "geosite", "source_geoip"}
+
 func conditionKeys(rule map[string]any) []string {
 	var keys []string
-	for _, k := range conditionNames {
+	for _, k := range slices.Concat(conditionNames, unjudgedNames) {
 		if _, ok := rule[k]; ok {
 			keys = append(keys, k)
 		}
@@ -218,6 +225,11 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 	}
 	if _, ok := rule["rule_set"]; ok {
 		return false, "remote rule-set: not judged offline"
+	}
+	for _, k := range unjudgedNames {
+		if _, ok := rule[k]; ok {
+			return false, "depends on the app or the device: not judged"
+		}
 	}
 	for _, k := range []string{"network_type", "network_is_expensive"} {
 		if _, ok := rule[k]; ok {

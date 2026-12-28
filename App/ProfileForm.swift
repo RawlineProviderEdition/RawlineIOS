@@ -33,9 +33,15 @@ struct ProfileFormFields: View {
         let write = { (value: Any?) in self.write(field, value, screen) }
         switch field.kind {
         case .toggle:
-            Toggle(field.title, isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { (current as? Bool) ?? (fallback == "true") },
-                set: { (on: Bool) in write(on ? true : (fallback == "true" ? false : nil)) }))
+                set: { (on: Bool) in write(on ? true : (fallback == "true" ? false : nil)) })) {
+                if field.key == "detour_handshake_only" {
+                    PrefLabel(title: field.title, summary: String(localized: "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP"), lines: nil)
+                } else {
+                    Text(field.title)
+                }
+            }
         case .choice:
             let tri = ProtocolForms.isTriState(field.options)
             let options = field.options.contains(where: { $0.1 == "" }) || tri ? field.options : [("Не задано", "")] + field.options

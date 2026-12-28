@@ -393,6 +393,9 @@ func parseMasque(link string) (Profile, error) {
 	if fallback {
 		out["disable_version_fallback"] = true
 	}
+	if only := q.Get("detour_handshake_only"); only == "true" || only == "1" {
+		out["detour_handshake_only"] = true
+	}
 	tls := tlsOptions(q, server, true)
 	delete(tls, "reality")
 	out["tls"] = tls

@@ -360,6 +360,9 @@ enum ProtocolForms {
             if key == "server" { return !on("use_gateway") }
         case "trusttunnel":
             if key == "dial.quic_opener" { return on("quic") }
+        case "masque":
+            // A TCP connection cannot move to another line.
+            if key == "detour_handshake_only" { return string("http_version") != "2" }
         case "masque-client":
             // HTTP/1.1 reads no QUIC or HTTP/2 options, HTTP/2 only its own.
             let version = string("version")

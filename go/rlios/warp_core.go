@@ -124,8 +124,9 @@ func quicSignature(domain string) (out []string, err error) {
 }
 
 // WarpProfileJSON is a registered device as a profile: "wireguard", "amnezia" (the WireGuard device behind AmneziaWG's
-// junk packets) or "masque".
-func WarpProfileJSON(mode, identityJSON string) (string, error) {
+// junk packets) or "masque". With handshakeOnly a server before a MASQUE one only opens its tunnel: the exit region stays
+// that server's, the traffic goes directly.
+func WarpProfileJSON(mode, identityJSON string, handshakeOnly bool) (string, error) {
 	var id WarpIdentity
 	if err := json.Unmarshal([]byte(identityJSON), &id); err != nil {
 		return "", errors.New("WARP identity: " + err.Error())
@@ -137,6 +138,9 @@ func WarpProfileJSON(mode, identityJSON string) (string, error) {
 		}
 	}
 	p, err := WarpProfile(mode, id)
+	if err == nil && mode == "masque" && handshakeOnly {
+		p, err = openedThroughServer(p)
+	}
 	if err != nil {
 		return "", err
 	}

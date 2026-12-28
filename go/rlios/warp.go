@@ -69,6 +69,11 @@ func WarpProfile(mode string, id WarpIdentity) (Profile, error) {
 	return ParseLink(link)
 }
 
+// openedThroughServer is a MASQUE WARP that needs the server before it only to open its tunnel, in its link too.
+func openedThroughServer(p Profile) (Profile, error) {
+	return ParseLink(strings.Replace(p.Link, "?", "?detour_handshake_only=true&", 1))
+}
+
 func warpHostPort(endpoint string, defaultPort int) string {
 	endpoint = strings.TrimSpace(endpoint)
 	if host, port, err := net.SplitHostPort(endpoint); err == nil {

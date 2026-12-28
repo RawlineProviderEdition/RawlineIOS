@@ -298,6 +298,17 @@ func TestWarpInsideChain(t *testing.T) {
 	if got, err := chainWithWarp([]Profile{ssh, masque}); err != nil || got[1].Outbound["http_version"] != 2 || masque.Outbound["http_version"] != 3 {
 		t.Errorf("MASQUE over SSH: %v %v", got, err)
 	}
+	only := Profile{Type: "masque", Supported: true, Outbound: map[string]any{"type": "masque", "http_version": 3, "detour_handshake_only": true}}
+	if _, err := chainWithWarp([]Profile{ssh, only}); err == nil || !strings.Contains(err.Error(), "TCP") {
+		t.Errorf("a tunnel to move away from SSH: %v", err)
+	}
+	if _, err := NewGroup("chain", "", []Profile{vision, only}); err != nil {
+		t.Errorf("a tunnel to move away from VLESS: %v", err)
+	}
+	only.Outbound["http_version"] = 2.0
+	if _, err := NewGroup("chain", "", []Profile{vision, only}); err == nil || !strings.Contains(err.Error(), "HTTP/3") {
+		t.Errorf("HTTP/2 passed for a tunnel that moves: %v", err)
+	}
 	if _, err := chainWithWarp([]Profile{ssh, vision, wg}); err != nil {
 		t.Errorf("WireGuard WARP over VLESS over SSH: %v", err)
 	}

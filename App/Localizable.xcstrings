@@ -2621,16 +2621,6 @@
         }
       }
     },
-    "Похож на обычный HTTPS, работает и там, где не проходит UDP.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Looks like ordinary HTTPS and works even where UDP does not pass."
-          }
-        }
-      }
-    },
     "Регистрирую WARP в Cloudflare…": {
       "localizations": {
         "en": {
@@ -3417,6 +3407,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "The core returned an invalid QUIC signature."
+          }
+        }
+      }
+    },
+    "Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like ordinary HTTPS. Through a server it can change the region and still carry the traffic directly."
+          }
+        }
+      }
+    },
+    "Через сервер только подключиться, дальше напрямую": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only connect through the server, then go directly"
+          }
+        }
+      }
+    },
+    "Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sites will see the server's region, and the traffic will go directly. The server must pass UDP."
+          }
+        }
+      }
+    },
+    "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a “server → WARP” chain: sites see the server's region while the traffic goes directly. Needs HTTP/3 and a server that passes UDP"
+          }
+        }
+      }
+    },
+    "Сейчас: вы → WARP «%@» → сайт. Регион даёт %@, трафик через него не идёт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now: you → WARP “%@” → site. %@ gives the region; the traffic does not pass it."
+          }
+        }
+      }
+    },
+    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Через сервер только подключиться».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP did not open fully through the server “%@” or did not move to the direct connection. This happens when the server does not pass UDP, your network blocks Cloudflare, or the server reaches another Cloudflare node. Choose another server or turn off “Only connect through the server”."
+          }
+        }
+      }
+    },
+    "зависит от приложения, устройства или сети: здесь не проверяется": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depends on the app, device or network: not checked here"
           }
         }
       }

@@ -121,6 +121,17 @@ func TestBindProbeToInterface(t *testing.T) {
 	}
 }
 
+func TestRouteTesterLeavesAppRulesOpen(t *testing.T) {
+	for _, rule := range []string{`"package_name":["com.x"]`, `"user_id":[10001],"invert":true`, `"process_name":["x"],"domain":["example.com"]`} {
+		out, err := RouteTest(`{"route":{"final":"proxy","rules":[{`+rule+`,"action":"reject"},{"domain":["example.com"],"outbound":"direct"}]}}`,
+			"example.com", 443, "tcp", "", 0)
+		var v RouteVerdict
+		if err != nil || json.Unmarshal([]byte(out), &v) != nil || v.Outbound != "direct" || !strings.Contains(v.Steps[0].Note, "not judged") {
+			t.Fatalf("%s: %s %v", rule, out, err)
+		}
+	}
+}
+
 func TestRouteTesterIPVersion(t *testing.T) {
 	const config = `{"route":{"final":"proxy","rules":[{"ip_version":6,"action":"reject"},{"domain":["example.com"],"outbound":"direct"}]}}`
 	for _, tc := range []struct {

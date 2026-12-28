@@ -984,7 +984,8 @@ struct RouteTesterView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("#\(step.index + 1) \(step.rule)").font(.system(.caption, design: .monospaced))
                                 if let note = step.note, !note.isEmpty {
-                                    Text(note.contains("not judged") ? String(localized: "удалённый список: офлайн не проверяется") : note)
+                                    Text(note.contains("rule-set") ? String(localized: "удалённый список: офлайн не проверяется")
+                                        : note.contains("not judged") ? String(localized: "зависит от приложения, устройства или сети: здесь не проверяется") : note)
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }

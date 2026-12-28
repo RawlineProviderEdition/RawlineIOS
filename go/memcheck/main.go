@@ -75,6 +75,7 @@ type sample struct {
 	set        map[string]any // settings of the transport beside the link's
 	unread     bool           // nobody reads what is uploaded
 	seconds    int            // each stage takes so long, when 3 is too little for its speed
+	first      string         // the server before it in a chain
 }
 
 func must[T any](v T, err error) T {
@@ -133,6 +134,8 @@ func samples(dir, pin string, port int) []sample {
 	masque := func(alpn string) string {
 		return fmt.Sprintf("masque://127.0.0.1:%d?path=%%2Fm&sni=a.test&insecure=1&alpn=%s&headers=%s", port, alpn, url.QueryEscape(`{"Authorization":"Basic dTpwdw=="}`))
 	}
+	warpMasque := fmt.Sprintf("masque://%s@127.0.0.1:%d?address=10.9.0.2&network=h3&sni=a.test&insecure=1", url.PathEscape(warpKey()), port)
+	warpBox := vpn("masque-server", map[string]any{"path": "/m", "version": []int{3}, "listen_port": port + 8000})
 	ovpnTLS := map[string]any{"certificate_path": filepath.Join(dir, "cert.pem"), "key_path": filepath.Join(dir, "key.pem"), "verify_client_certificate": "none"}
 	ovpn := func(network string) string {
 		return fmt.Sprintf("client\ndev tun\nproto %s\nremote 127.0.0.1 %d\ncipher AES-256-GCM\n<auth-user-pass>\nu\npw\n</auth-user-pass>\n<ca>\n%s</ca>\n",
@@ -204,6 +207,11 @@ func samples(dir, pin string, port int) []sample {
 				"peers":      []any{map[string]any{"public_key": b64(wgClient.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}}},
 		{name: "masque h3", link: masque("h3"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{3}})},
 		{name: "masque h2", link: masque("h2"), endpoint: true, box: vpn("masque-server", map[string]any{"path": "/m", "version": []int{2}})},
+		// The tunnel is opened through a server and then moves to the phone's own line; the server's side sees to it that it did.
+		{name: "warp masque, server first", first: fmt.Sprintf("ss://%s@127.0.0.1:%d", base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pw")), port+5000),
+			link: warpMasque + "&detour_handshake_only=true", endpoint: true, box: warpBox, serve: func() { cloudflare(dir, port, port+8000, true) },
+			more: []any{map[string]any{"type": "shadowsocks", "tag": "ss", "listen": "127.0.0.1", "listen_port": port + 5000, "method": "aes-128-gcm", "password": "pw"}}},
+		{name: "warp masque", link: warpMasque, endpoint: true, box: warpBox, serve: func() { cloudflare(dir, port, port+8000, false) }},
 		{name: "xhttp h2 packet-up", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 packet-up, upload unread", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh), unread: true},
 		{name: "xhttp h2 stream-up", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
@@ -383,7 +391,7 @@ func server(s sample, originAddr string, port int) {
 			"outbounds": []any{map[string]any{"protocol": "freedom", "settings": map[string]any{"finalRules": []any{map[string]any{"action": "allow"}}}}}}
 	}
 	if s.endpoint {
-		core["inbounds"] = []any{mixed("kick", port+7000)}
+		core["inbounds"] = append([]any{mixed("kick", port+7000)}, s.more...)
 		core["route"] = map[string]any{"rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "in"}}}
 	}
 	start(core, x)
@@ -531,6 +539,17 @@ func (s sample) profile() (rlios.Profile, error) {
 	}
 	if s.text == "" && (s.relay || s.turns != "") {
 		return rlios.ParseLink(s.link) // most of these have no name after a #
+	}
+	if s.first != "" {
+		first, err := rlios.ParseLink(s.first + "#t")
+		if err != nil {
+			return first, err
+		}
+		p, err := rlios.ParseLink(s.link + "#t")
+		if err != nil {
+			return p, err
+		}
+		return rlios.NewGroup("chain", "t", []rlios.Profile{first, p})
 	}
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")

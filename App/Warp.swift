@@ -23,6 +23,11 @@ enum WarpProfiles {
         profile.type == "masque" ? "MASQUE" : profile.json.contains("\"amnezia_wg\"") || profile.json.contains("\"jc\"") ? "AmneziaWG" : "WireGuard"
     }
 
+    /// The server before it only opens its tunnel; the traffic goes directly.
+    static func opensThroughServer(_ profile: StoredProfile) -> Bool {
+        (ProfileFormFields.object(profile.json)?["outbound"] as? [String: Any])?["detour_handshake_only"] as? Bool == true
+    }
+
     /// Where it connects: the endpoint of its peer or of its server.
     static func address(_ profile: StoredProfile) -> String {
         guard let outbound = ProfileFormFields.object(profile.json)?["outbound"] as? [String: Any] else { return "" }
@@ -136,11 +141,12 @@ final class WarpMaker: ObservableObject {
         ("auto", "", "Попробует все три вида и добавит первый, который подключился."),
         ("wireguard", "WireGuard", "Самый быстрый, но в некоторых сетях его блокируют."),
         ("amnezia", "AmneziaWG", "Тот же WireGuard с маскировкой: помогает, когда обычный блокируют."),
-        ("masque", "MASQUE", "Похож на обычный HTTPS, работает и там, где не проходит UDP."),
+        ("masque", "MASQUE", "Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую."),
     ]
 
-    /// The profile of the first kind that opened a page; nil with `problem` set, or when the window was closed.
-    func make(_ kind: String, through server: StoredProfile?, settings: VPNSettings, registration: String) async -> String? {
+    /// The profile of the first kind that opened a page; nil with `problem` set, or when the window was closed. With
+    /// `handshakeOnly` the server only opens a MASQUE tunnel.
+    func make(_ kind: String, through server: StoredProfile?, handshakeOnly: Bool, settings: VPNSettings, registration: String) async -> String? {
         run += 1
         let mine = run
         (running, problem, draft, status) = (true, nil, nil, nil)
@@ -180,7 +186,7 @@ final class WarpMaker: ObservableObject {
                 continue
             }
             var error: NSError?
-            let profile = RliosWarpProfileJSON(kind, identity, &error)
+            let profile = RliosWarpProfileJSON(kind, identity, handshakeOnly, &error)
             guard error == nil, !profile.isEmpty else { continue }
             status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title)…") }
                 ?? String(localized: "Проверяю подключение: \(title)…")
@@ -198,6 +204,7 @@ final class WarpMaker: ObservableObject {
                 : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
         } else if let server {
             problem = busy ? Self.busyText(server)
+                : handshakeOnly ? String(localized: "WARP открылся через сервер «\(server.name)» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Через сервер только подключиться».")
                 : String(localized: "Через сервер «\(server.name)» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.")
         } else {
             draft = first
@@ -359,6 +366,10 @@ struct WarpView: View {
         let server = store.selected.map { "«\($0.name)»" } ?? String(localized: "сервер")
         guard store.settings.warpAll else { return String(localized: "Сейчас: вы → \(server) → сайт. WARP не участвует.") }
         guard let chosen else { return String(localized: "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый.") }
+        // A WARP itself is not put behind another, so the server only matters to one that has it before itself.
+        if WarpProfiles.opensThroughServer(chosen), store.selected.map({ !WarpProfiles.usesWarp($0) }) ?? true {
+            return String(localized: "Сейчас: вы → WARP «\(chosen.name)» → сайт. Регион даёт \(server), трафик через него не идёт.")
+        }
         return String(localized: "Сейчас: вы → \(server) → WARP «\(chosen.name)» → сайт")
     }
 
@@ -402,6 +413,7 @@ struct WarpAddView: View {
     @State private var kind = "auto"
     @State private var server: UUID?
     @State private var chained = true
+    @State private var handshakeOnly = false
     @State private var name = ""
     @State private var group = ""
     @State private var asking = false
@@ -442,6 +454,15 @@ struct WarpAddView: View {
                             LabeledContent("Подключать", value: through?.name ?? String(localized: "Напрямую, без сервера"))
                         }
                         if through != nil { Toggle("Добавить и готовую цепочку «сервер → WARP»", isOn: $chained) }
+                        if through != nil, kind == "masque" {
+                            Toggle(isOn: $handshakeOnly) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Через сервер только подключиться, дальше напрямую")
+                                    Text("Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                         LabeledContent("Название") {
                             TextField(WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)), text: $name)
                                 .multilineTextAlignment(.trailing)
@@ -498,7 +519,8 @@ struct WarpAddView: View {
     private func start() {
         let through = WarpView.servers(store).first { $0.id == server }
         Task {
-            guard let made = await maker.make(kind, through: through, settings: store.settings, registration: WarpRegistration.json()) else { return }
+            guard let made = await maker.make(kind, through: through, handshakeOnly: handshakeOnly && kind == "masque" && through != nil,
+                                             settings: store.settings, registration: WarpRegistration.json()) else { return }
             save(made)
         }
     }
