@@ -97,7 +97,7 @@ def wdttplus_hook(stage: Path, client: Path):
     text = socks.read_text(encoding="utf-8")
     tuned = "\ttuneNetstack(tunnelNetwork)\n"
     assert text.count(tuned) == 1, "WDTT Plus netstack changed"
-    socks.write_text(text.replace(tuned, tuned + "\ttunnelDevice = newReorderTUN(tunnelDevice)\n"), encoding="utf-8", newline="\n")
+    socks.write_text(text.replace(tuned, tuned + "\ttunDevice = newReorderTUN(tunDevice)\n"), encoding="utf-8", newline="\n")
     # Rawline desktop's account patch: TURN of a bound VK/MAX account from the loopback helper (qwdtt.ServeAccountTURN),
     # as WdttPlus.privateConfig's turn_account asks for (RawlineMobile's TurnAccountHelper).
     account = Path(__file__).resolve().parents[2] / "third_party" / "rawline-desktop" / "prepare_wdttplus_account.py"
