@@ -3410,6 +3410,16 @@
           }
         }
       }
+    },
+    "Ядро вернуло недопустимую подпись QUIC.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core returned an invalid QUIC signature."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

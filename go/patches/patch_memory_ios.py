@@ -898,12 +898,14 @@ func (c *Client) roomFor(n int) chan asyncReadPacket {
     stats.write_text(text, encoding="utf-8", newline="\n")
     # The answers seen, against a replay: 1.6 MB for 8192 of them. Half of a digest tells them apart as well.
     seen = carriers / "cottendns/internal/client/response_replay.go"
-    replace(seen, "\tdigest  [sha256.Size]byte\n\texpires time.Time\n", "\tdigest  [16]byte\n\texpires int64\n")
-    replace(seen, "\tseen  map[[sha256.Size]byte]time.Time\n", "\tseen  map[[16]byte]int64\n")
+    replace(seen, "\tdigest  [sha256.Size]byte\n\texpires time.Time\n", "\tdigest  [16]byte\n\texpires time.Duration // since replayStart\n")
+    replace(seen, "\tseen  map[[sha256.Size]byte]time.Time\n", "\tseen  map[[16]byte]time.Duration\n")
     replace(seen, "accept(digest [sha256.Size]byte, now time.Time) bool {\n", "accept(whole [sha256.Size]byte, now time.Time) bool {\n\tdigest := [16]byte(whole[:16])\n")
-    replace(seen, "make(map[[sha256.Size]byte]time.Time)", "make(map[[16]byte]int64)")
-    replace(seen, "ok && now.Before(expires) {", "ok && now.UnixNano() < expires {")
-    replace(seen, "expires := now.Add(c.ttl)\n", "expires := now.Add(c.ttl).UnixNano()\n")
+    replace(seen, "make(map[[sha256.Size]byte]time.Time)", "make(map[[16]byte]time.Duration)")
+    replace(seen, "ok && now.Before(expires) {", "ok && now.Sub(replayStart) < expires {")
+    replace(seen, "expires := now.Add(c.ttl)\n", "expires := now.Sub(replayStart) + c.ttl\n")
+    replace(seen, "type downstreamReplayEntry struct {\n",
+            "// replayStart: the times below count from it, so setting the clock moves none of them.\nvar replayStart = time.Now()\n\ntype downstreamReplayEntry struct {\n")
     replace(carriers / "cottendns/internal/client/client.go", "\tresolverStatsMu    sync.RWMutex\n",
             "\tresolverPruned     time.Time // under resolverStatsMu\n\tresolverStatsMu    sync.RWMutex\n")
 
@@ -1075,6 +1077,31 @@ func relayCopy(to io.Writer, from io.Reader) (copied int64, err error) {
 """ % ((UDP_PACKET,) * 3)
 
 
+TURN_FRAMES = """\
+func (s *STUNConn) ReadFrom(payload []byte) (n int, addr net.Addr, err error) {
+	for {
+		n, err = consumeSingleTURNFrame(s.buff)
+		switch {
+		case err == nil && n > len(payload):
+			s.buff = append([]byte(nil), s.buff[n:]...) // the array that held it goes too
+
+			continue
+		case err == nil:
+			copy(payload, s.buff[:n])
+			s.buff = s.buff[n:]
+
+			return n, s.nextConn.RemoteAddr(), nil
+		case errors.Is(err, errInvalidTURNFrame):
+			return 0, nil, err
+		}
+		if n, err = s.nextConn.Read(payload); err != nil {
+			return 0, nil, err
+		}
+		s.buff = append(s.buff, payload[:n]...)
+	}
+}
+"""
+
 TURN_KEEPALIVE = """\
 	sessionWg.Add(1)
 	go func() {
@@ -1238,9 +1265,13 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
     replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {4 * KB})")
     # Over TCP a frame may be larger still. It is lost, as a network would lose it; Pion ends the allocation there.
-    replace(client.parent / "internal/proto/stun_conn.go", "\t\t\treturn 0, nil, errTURNFrameTooLarge\n", "\t\t\treturn s.ReadFrom(payload)\n")
-    replace(client.parent / "internal/proto/stun_conn.go",
-            "\terrTURNFrameTooLarge   = errors.New(\"TURN frame is larger than the supplied buffer\")\n", "")
+    frames = client.parent / "internal/proto/stun_conn.go"
+    text = frames.read_text(encoding="utf-8")
+    text, count = re.subn(r"(?<=\n)func \(s \*STUNConn\) ReadFrom\(.*?\n}\n", lambda _: TURN_FRAMES, text, flags=re.S)
+    if count != 1:
+        raise ValueError(f"Pinned source changed; review {frames}: {count}")
+    frames.write_text(text, encoding="utf-8", newline="\n")
+    replace(frames, "\terrTURNFrameTooLarge   = errors.New(\"TURN frame is larger than the supplied buffer\")\n", "")
     # Room for 1024 packets in every allocation, taken before the first one: 8 KB for each of a hundred.
     replace(client.parent / "internal/client/udp_conn.go", "maxReadQueueSize              = 1024", "maxReadQueueSize              = 256")
     # Three timers for each session, each a goroutine that slept between its turns: 300 of them for a hundred sessions.

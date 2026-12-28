@@ -255,7 +255,7 @@ private struct QuicSignatureRow: View {
             }.value
             running = false
             let packets = (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
-            if error == nil, !packets.isEmpty { fill(packets) } else { (problem, failed) = (error ?? "", true) }
+            if error == nil, !packets.isEmpty { fill(packets) } else { (problem, failed) = (error ?? String(localized: "Ядро вернуло недопустимую подпись QUIC."), true) }
         }
     }
 }
