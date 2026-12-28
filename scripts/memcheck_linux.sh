@@ -64,7 +64,7 @@ if [ "${PART:-0}" = 0 ]; then
   done
   # And why: each second of it, the sender's view, and with the windows of a computer.
   for window in "" 1024,8192; do
-    for name in "mrtt 9 udp" "mrtt 9 udp uneven" "qwdtt 9" "qwdtt 9 uneven" "csqtt 2.5.3 10 uneven" "freeturn 12" "wireguard"; do
+    for name in "mrtt 9 udp" "mrtt 9 udp uneven" "qwdtt 9" "qwdtt 9 uneven" "csqtt 2.5.3 10 uneven" "wdtt plus 18 uneven" "freeturn 12" "wireguard" "vless raw tls"; do
       echo "one download, ${window:-our windows}:"
       sudo env ONLY="$name" EXACT=1 TRACE=1 MEMCHECK_WINDOW=$window STALLED=0 UDP=0 DOWN=1 SECONDS=8 PART=0 PARTS=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
     done

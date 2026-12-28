@@ -651,13 +651,16 @@ func client(s sample, originAddr string, mixedPort int) error {
 		return err
 	}
 	proxy := must(url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort)))
-	get := func() (net.Conn, *bufio.Reader, error) {
+	open := func(paused bool) (net.Conn, *bufio.Reader, error) {
 		c, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
 		if err != nil {
 			return nil, nil, err
 		}
-		// A phone's app leaves little unread in the kernel; what matters is what the core holds.
-		_ = c.(*net.TCPConn).SetReadBuffer(16 << 10)
+		if paused {
+			// What matters is what the core holds, not the kernel for it. A reader that goes on has the usual buffer: with
+			// 16 KB, less than a segment of the loopback, it got 1 Mbit/s whatever the transport.
+			_ = c.(*net.TCPConn).SetReadBuffer(16 << 10)
+		}
 		fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", originAddr, originAddr)
 		r := bufio.NewReaderSize(c, 4096)
 		response, err := http.ReadResponse(r, nil)
@@ -671,7 +674,8 @@ func client(s sample, originAddr string, mixedPort int) error {
 		}
 		return c, r, nil
 	}
-	first, r, err := get()
+	get := func() (net.Conn, *bufio.Reader, error) { return open(false) }
+	first, r, err := open(true)
 	if err != nil {
 		return err
 	}
@@ -721,7 +725,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 	wait := time.Duration(envInt("SECONDS", max(s.seconds, 3))) * time.Second // a slow way needs more to fill what is paused
 	for range stalled {
 		go func() {
-			c, r, err := get()
+			c, r, err := open(true)
 			if err != nil {
 				return
 			}
@@ -758,7 +762,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 				return
 			}
 			fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: o\r\n\r\n")
-			block := make([]byte, 32<<10)
+			block := make([]byte, 64<<10)
 			for {
 				n, err := r.Read(block)
 				down.Add(int64(n))
