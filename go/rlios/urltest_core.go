@@ -83,6 +83,11 @@ func urlTest(run testRun, profilesJSON, settingsJSON, testURL string, timeoutMs 
 			wg.Add(1)
 			go func(index int) {
 				defer wg.Done()
+				if pingsOnly(profiles[index]) {
+					latency, reason := handshake(profiles[index], settings, run)
+					report(index, latency, reason)
+					return
+				}
 				runURLGroup(profiles, []int{index}, settings, true, testURL, relayTestTimeoutMs, 1, run, report)
 			}(index)
 		}
@@ -102,6 +107,24 @@ const (
 )
 
 const testTimedOut = "test timed out"
+
+// handshake measures an MRTT server that the running tunnel is connected to (HeldProfile).
+func handshake(p Profile, settings Settings, test testRun) (int32, string) {
+	run, skipped, err := buildProbeConfig([]Profile{p}, settings, true)
+	if err != nil {
+		return -1, firstNonEmpty(skipped[0], err.Error())
+	}
+	release, ok := takeNativeSlot(test.ctx)
+	if !ok {
+		return -1, errTestAborted.Error()
+	}
+	defer release()
+	latency, err := mrttPing(test.ctx, run.Carriers[0])
+	if err != nil {
+		return -1, err.Error()
+	}
+	return latency, ""
+}
 
 func needsCarrier(p Profile) bool {
 	var one proxySet

@@ -13,9 +13,9 @@ LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or slipstream}
 OUT=${2:?output folder}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TOOLCHAIN=1.97.1
-# Rawline's script/ at the qWDTT commit (core.properties QWDTT_REF): its prepare_csqtt*.py add VK Teams TURN
+# Rawline's script/ (rust.properties): its prepare_csqtt*.py add VK Teams TURN
 # from the bridge (csqtt_turn_account.py), which the qWDTT of that commit serves.
-RAWLINE_PIN=$(sed -n 's/^QWDTT_REF=//p' "$(cd "$(dirname "$0")/.." && pwd)/core.properties" | tr -d '\r[:space:]')
+RAWLINE_PIN=$(sed -n 's/^RUST_RAWLINE_REF=//p' "$ROOT/rust.properties" | tr -d '\r[:space:]')
 test -n "$RAWLINE_PIN"
 WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/rlrust.XXXXXX")
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
@@ -57,7 +57,7 @@ esac
 
 SRC="$WORK/src"
 fetch "$SRC" "$URL" "$PIN"
-rustup toolchain install "$TOOLCHAIN" --profile minimal
+for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
 rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
 # The release profiles strip and (slipstream) abort on panic: a library keeps its exported entry point and
 # unwinds to it, so a failure ends the connection, not the extension.

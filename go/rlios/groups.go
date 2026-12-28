@@ -20,6 +20,8 @@ type proxySet struct {
 	withoutWarp string
 	// running are the WARPs of another set that this one joins: its groups take their tags (warp_wrap.go).
 	running map[string]string
+	// tests are the tags the servers of native transports are tested under, by sessionUser (held.go).
+	tests map[string]string
 }
 
 // add puts profile p in the set under tag. detour, when set, is the tag p dials through.

@@ -76,6 +76,7 @@ type sample struct {
 	unread     bool           // nobody reads what is uploaded
 	seconds    int            // each stage takes so long, when 3 is too little for its speed
 	first      string         // the server before it in a chain
+	held       bool           // it is also tested while connected (held.go)
 }
 
 func must[T any](v T, err error) T {
@@ -590,6 +591,9 @@ func client(s sample, originAddr string, mixedPort int) error {
 	leaseRelay(mixedPort - 2000)
 	settings := rlios.DefaultSettings()
 	settings.LogLevel = "error"
+	if s.held {
+		settings.APISecret = testSecret
+	}
 	settings.VKAccount = &rlios.VKAccount{Token: "memcheck", DeviceID: "memcheck"}
 	if level := os.Getenv("LOG"); level != "" {
 		settings.LogLevel = level
@@ -617,10 +621,15 @@ func client(s sample, originAddr string, mixedPort int) error {
 	if warpToo {
 		onlyPeer(run.Core)
 	}
+	tests, testRules := testInbound(run.Core)
 	// The extension's core config with a loopback inbound in place of the tun.
 	tunPort := mixedPort + 2000
 	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000)}
-	run.Core["route"] = map[string]any{"final": "proxy", "rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}}
+	rules := []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}
+	if s.held {
+		run.Core["inbounds"], rules = append(run.Core["inbounds"].([]any), tests), append(rules, testRules...)
+	}
+	run.Core["route"] = map[string]any{"final": "proxy", "rules": rules}
 	endpoints, _ := run.Core["endpoints"].([]any)
 	run.Core["endpoints"] = append(endpoints, map[string]any{"type": "wireguard", "tag": "tun-in", "address": []string{"10.8.0.1/32"}, "mtu": 1400,
 		"private_key": b64(tunKey.Bytes()), "listen_port": tunPort, "peers": []any{map[string]any{
@@ -672,6 +681,11 @@ func client(s sample, originAddr string, mixedPort int) error {
 		return fmt.Errorf("first answer: %w\n%s", err, transportSaid)
 	}
 	_ = first.SetReadDeadline(time.Time{})
+	if s.held {
+		if err := testHeld(s, profile, originAddr, get); err != nil {
+			return fmt.Errorf("testing the connected server: %w\n%s", err, transportSaid)
+		}
+	}
 	debug.FreeOSMemory()
 	idle := held()
 	heap(".idle")
@@ -846,6 +860,9 @@ func main() {
 					at = outside
 				}
 				server(s, fmt.Sprintf("%s:%d", at, port+1000), port)
+				return
+			case "ping":
+				pingHeld(s)
 				return
 			}
 			// The endpoint's own address, which it takes for the loopback.

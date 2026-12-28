@@ -622,7 +622,7 @@ def netstacks(core: Path):
         tuning = carriers / name / "netstack_tuning.go"
         replace(tuning, "receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}",
                 f"receive := tcpip.TCPReceiveBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}}}")
-        replace(tuning, "send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}",
+        replace(tuning, "send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}",
                 f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_SEND}}}")
     # Packets that came over many relays wait for the ones before them: no more of them than a window holds.
     for name in ("qwdtt", "mrtt", "wdttplus", "freeturn"):

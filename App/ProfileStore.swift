@@ -589,9 +589,9 @@ final class ProfileStore: ObservableObject {
     /// One test session at a time, as RawlineMobile's TestSessionClient: a new one replaces the running one
     /// at once, so pressing the test again starts the spinners over instead of being ignored.
     func test(_ profiles: [StoredProfile]) {
-        // A server whose session the running tunnel holds is not tested: the test would take it over
-        // (RawlineMobile's CarrierPool shares it instead; the app and the extension are separate processes).
-        let list = profiles.filter { !Self.heldByTunnel($0) }
+        // A server whose session the running tunnel holds is tested through it, unless another password or device
+        // makes it a session of its own that would take the tunnel's over.
+        let list = profiles.filter { !Self.busy($0, ping: true) }
         guard !list.isEmpty else { return }
         if testing { RliosStopURLTests() }
         testRun += 1
@@ -620,7 +620,7 @@ final class ProfileStore: ObservableObject {
         let options = settings
         Task {
             // Each server on its own account; a token may be asked for first.
-            let json = "[" + (await VPNController.testJSON(list)).joined(separator: ",") + "]"
+            let json = "[" + (await VPNController.testJSON(list, ping: true)).joined(separator: ",") + "]"
             guard testRun == run, testing else { return }
             preparing = false
             var error: NSError?
@@ -654,7 +654,7 @@ final class ProfileStore: ObservableObject {
     /// Exit IP and country of one server, measured in the app process.
     func ipTest(_ profile: StoredProfile) {
         guard ipCallbacks[profile.id] == nil else { return }
-        if Self.heldByTunnel(profile) {
+        if Self.busy(profile) {
             exitInfo[profile.id] = "✕ сессия этого сервера занята туннелем"
             return
         }
@@ -791,9 +791,18 @@ final class ProfileStore: ObservableObject {
         return ""
     }
 
-    static func heldByTunnel(_ profile: StoredProfile) -> Bool {
-        guard let running = VPNController.tunnelProfileJSON else { return false }
-        return ([running] + VPNController.tunnelRouteJSON).contains { RliosSharesRemoteSession($0, profile.json) }
+    /// The running tunnel holds the session of this server: another one from the app would take it over.
+    static func heldByTunnel(_ profile: StoredProfile) -> Bool { throughTunnel(profile) != nil }
+
+    /// It holds the session and the server cannot be tested through it: the password or the device is another one.
+    static func busy(_ profile: StoredProfile, ping: Bool = false) -> Bool { throughTunnel(profile, ping: ping) == RliosBusy }
+
+    /// What is tested in place of a server whose session the tunnel holds (rlios.HeldProfile); nil when it holds none.
+    static func throughTunnel(_ profile: StoredProfile, ping: Bool = false) -> String? {
+        guard let running = VPNController.tunnelProfileJSON else { return nil }
+        let json = RliosHeldProfile("[" + ([running] + VPNController.tunnelRouteJSON).joined(separator: ",") + "]", profile.json, shared.settings.apiSecret, ping)
+        if json.isEmpty { return nil }
+        return VPNController.tunnelUp ? json : RliosBusy
     }
 
     nonisolated private static func flag(_ country: String) -> String {

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "patches"))
 from patch_memory_ios import own_copy, replace  # noqa: E402
 
 core = Path(sys.argv[1]).resolve()
-for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go", "memory_relief.go"):
+for name in ("carrier_program_core.go", "carrier_vk_core.go", "carrier_more_core.go", "carrier_wdttplus_core.go", "memory_relief.go", "mrtt_ping_core.go"):
     path = core / "rlios" / name
     text = path.read_text(encoding="utf-8")
     before = "//go:build rlios_core && darwin\n"
@@ -27,8 +27,19 @@ path.write_text(text.replace(before, "//go:build memcheck_aivpn || (rlios_core &
 
 package rlios
 
+import "context"
+
 // NewCarrier is a transport as the tunnel makes it.
 func NewCarrier(kind string) (Carrier, error) { return newCarrier(kind) }
+
+// MRTTPing is a ping of an MRTT server the tunnel is connected to, as the app does it.
+func MRTTPing(p Profile) (int32, error) {
+	run, _, err := buildProbeConfig([]Profile{p}, DefaultSettings(), true)
+	if err != nil {
+		return 0, err
+	}
+	return mrttPing(context.Background(), run.Carriers[0])
+}
 
 // Relieve watches the memory as the extension does (memory_relief.go).
 func Relieve(footprint func() uint64) {

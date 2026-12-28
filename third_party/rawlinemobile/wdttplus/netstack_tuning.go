@@ -22,7 +22,7 @@ func tuneNetstack(network *netstack.Net) {
 	s := (*stack.Stack)(unsafe.Pointer(field.Pointer()))
 	moderate := tcpip.TCPModerateReceiveBufferOption(true)
 	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}
-	send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}
+	send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}
 	for _, option := range []tcpip.SettableTransportProtocolOption{&moderate, &receive, &send} {
 		_ = s.SetTransportProtocolOption(tcp.ProtocolNumber, option)
 	}

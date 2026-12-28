@@ -45,7 +45,8 @@ func relaySamples(dir string, port int) []sample {
 	peer := fmt.Sprintf("%s:%d", outside, port)
 	mrtt := func(workers int, transport string) sample {
 		return sample{name: fmt.Sprintf("mrtt %d %s", workers, transport), link: mrttLink(dir, port, workers), relay: true, turns: "mrtt",
-			set: map[string]any{"turn_transport": transport}, serve: func() {
+			held: workers == 9 && transport == "udp",
+			set:  map[string]any{"turn_transport": transport}, serve: func() {
 				relayServer(port)
 				bindingServer(dir, port)
 				list := file("mrtt.json", `{"passwords":[{"password":"pw","name":"memcheck"}]}`)

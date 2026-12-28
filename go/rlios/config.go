@@ -96,7 +96,7 @@ func lanInbound(settings Settings) (map[string]any, error) {
 	if port == 0 {
 		port = DefaultLANPort
 	}
-	if port < 1024 || port > 65535 || port == StatsAPIPort || port == DashboardAPIPort {
+	if port < 1024 || port > 65535 || port == StatsAPIPort || port == DashboardAPIPort || port == TestPort {
 		return nil, fmt.Errorf("LAN proxy port %d: use 1024-65535", port)
 	}
 	in := map[string]any{"type": "mixed", "tag": "lan-in", "listen": "0.0.0.0", "listen_port": port}
@@ -267,6 +267,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if err != nil {
 		return RunConfig{}, err
 	}
+	set.noteTest(profile, noWarp)
 	for i := range set.carriers {
 		if err := bindAccount(&set.carriers[i], settings); err != nil {
 			return RunConfig{}, err
@@ -511,6 +512,9 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	inbounds := []any{tun}
 	if lan != nil {
 		inbounds = append(inbounds, lan)
+	}
+	if in, first := set.testInbound(settings.APISecret); in != nil {
+		inbounds, rules = append(inbounds, in), append(first, rules...)
 	}
 	config := map[string]any{
 		"log":       map[string]any{"level": settings.LogLevel, "timestamp": true},

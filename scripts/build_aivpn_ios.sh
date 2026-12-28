@@ -13,7 +13,7 @@ git init -q "$WORK/aivpn"
 git -C "$WORK/aivpn" fetch -q --depth=1 https://github.com/infosave2007/aivpn.git "$AIVPN"
 git -C "$WORK/aivpn" checkout -q --detach FETCH_HEAD
 test "$(git -C "$WORK/aivpn" rev-parse HEAD)" = "$AIVPN"
-rustup toolchain install "$TOOLCHAIN" --profile minimal
+for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
 rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
 # rustc's own strip leaves the string table where Xcode 27's ld refuses it (scripts/check_macho_align.py).

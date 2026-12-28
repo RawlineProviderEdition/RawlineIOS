@@ -20,7 +20,7 @@ fetch() { # <dir> <url> <commit>
 if [ "$LIB" = aivpn ]; then
   eval "$(grep -E '^(AIVPN|TOOLCHAIN)=' "$ROOT/scripts/build_aivpn_ios.sh")"
   fetch "$WORK/src" https://github.com/infosave2007/aivpn.git "$AIVPN"
-  rustup toolchain install "$TOOLCHAIN" --profile minimal
+  for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
   cd "$WORK/src"
   cargo +"$TOOLCHAIN" rustc --release --locked -p aivpn-ios-core --lib --crate-type cdylib --no-default-features --target "$TARGET"
   cargo +"$TOOLCHAIN" build --release --locked -p aivpn-server --bin aivpn-server --target "$TARGET"
@@ -33,7 +33,7 @@ eval "$(sed -n "/^  $LIB) NAME=/,/;;/p" "$ROOT/scripts/build_rust_ios.sh" | sed 
 fetch "$WORK/src" "$URL" "$PIN"
 if [ "$LIB" = slipstream ]; then
   git -C "$WORK/src" submodule update -q --init --recursive --depth 1
-  rustup toolchain install "$TOOLCHAIN" --profile minimal
+  for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
   # The server is of the original: the changes for the phone's memory are in what both share.
   cp -r "$WORK/src" "$WORK/server"
   (cd "$WORK/server" && PICOQUIC_BUILD_DIR="$WORK/picoquic-server" cargo +"$TOOLCHAIN" build --release --locked -p slipstream-server \
@@ -47,11 +47,11 @@ if [ "$LIB" = slipstream ]; then
   gcc -o "$OUT/slipstream-client" "$WORK/main.c" -L"$OUT" -lrlslipstream -Wl,-rpath,'$ORIGIN'
   exit
 fi
-RAWLINE_PIN=$(sed -n 's/^QWDTT_REF=//p' "$ROOT/core.properties" | tr -d '\r[:space:]')
+RAWLINE_PIN=$(sed -n 's/^RUST_RAWLINE_REF=//p' "$ROOT/rust.properties" | tr -d '\r[:space:]')
 git init -q "$WORK/rawline"
 git -C "$WORK/rawline" fetch -q --depth=1 --filter=blob:none https://github.com/ttrroyy/Rawline.git "$RAWLINE_PIN"
 git -C "$WORK/rawline" checkout -q FETCH_HEAD -- script
-rustup toolchain install "$TOOLCHAIN" --profile minimal
+for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
 rustup target add --toolchain "$TOOLCHAIN" "$TARGET"
 # The server first: the preparation is of the client alone.
 (cd "$WORK/src/rust-server" && cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET")
