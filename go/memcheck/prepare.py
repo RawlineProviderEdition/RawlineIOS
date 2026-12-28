@@ -88,6 +88,19 @@ path.write_text(text.replace(before, before + '''	if MemcheckLease != nil {
 var MemcheckLease func() (user, pass string, urls []string)
 ''', encoding="utf-8", newline="\n")
 
+# The same transports without the order of their packets (qwdtt/reorder.go), to compare the speed: MEMCHECK_HOLD=1ns.
+for name in ("qwdtt", "mrtt", "wdttplus", "freeturn"):
+    path = core / "carriers" / name / "reorder.go"
+    text = path.read_text(encoding="utf-8")
+    assert "reorderHold = " in text and "reorderAckHold = " in text and text.count("import (\n") == 1, "reorder.go changed"
+    path.write_text(text.replace("import (\n", 'import (\n\t"os"\n', 1) + """
+func init() {
+	if hold, err := time.ParseDuration(os.Getenv("MEMCHECK_HOLD")); err == nil {
+		reorderHold, reorderAckHold = hold, hold
+	}
+}
+""", encoding="utf-8", newline="\n")
+
 # What a CSQTT client says goes to the bridge alone, which keeps only what it understands.
 path = core / "carriers" / "qwdtt" / "csqtt_bridge.go"
 text = path.read_text(encoding="utf-8")

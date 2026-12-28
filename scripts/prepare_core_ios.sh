@@ -66,14 +66,14 @@ if [ "$(git -C "$FT_SRC" rev-parse HEAD 2>/dev/null)" != "$FREETURN" ]; then
   git -C "$FT_SRC" checkout -q FETCH_HEAD
 fi
 test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
-"$PY" "$ROOT/go/patches/patch_freeturn_ios.py" "$FT_SRC" "$CARRIERS" "$CORE"
+RLIOS_RAWLINE_QWDTT="$QWDTT_SRC" "$PY" "$ROOT/go/patches/patch_freeturn_ios.py" "$FT_SRC" "$CARRIERS" "$CORE"
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$FT_SRC/go.mod" "$CORE"
 # The other transports RawlineMobile builds from an upstream checkout plus its own client, at the
 # commits its scripts/build_olcrtc.sh, build_carrier_clients.sh and build_dns_engines.sh pin
 # (fetch_upstream is defined above, with qWDTT).
-# MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit that moved to MRTT 2.7.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git a5c7107f20a039db201d5caeb9efa7cd2c9fcccf
-export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
+# MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the same commit as qWDTT, and all of them
+# the order of the packets that came over many relays (qwdtt/reorder.go).
+export RLIOS_RAWLINE_QWDTT="$QWDTT_SRC"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
   # An assignment, not "for mod in $(...)": there a failed patch would go unnoticed.

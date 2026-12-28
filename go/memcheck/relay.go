@@ -164,6 +164,8 @@ func relaySamples(dir string, port int) []sample {
 					"outbounds": []any{map[string]any{"protocol": "freedom"}}}))
 				program("s3bypass", "run", "-c", file("s3.json", string(config)))
 			}},
+		uneven(mrtt(9, "udp")), uneven(mrtt(100, "udp")), uneven(wdttplus(18)), uneven(qwdtt(9)),
+		uneven(freeturn(12)), uneven(csqtt("2.5.3", "csqttr", 10)), uneven(csqtt("2.6.0", "csqtt26", 100)),
 	}
 }
 
@@ -282,6 +284,9 @@ func relayServer(port int) {
 	}
 	udp := must(net.ListenPacket("udp4", addr))
 	_ = udp.(*net.UDPConn).SetReadBuffer(4 << 20)
+	if unevenRelay {
+		udp = unevenWays(udp)
+	}
 	key := md5.Sum([]byte(turnUser + ":" + turnRealm + ":" + turnPass))
 	must(turn.NewServer(turn.ServerConfig{Realm: turnRealm,
 		AuthHandler: func(ask *turn.RequestAttributes) (string, []byte, bool) {
@@ -290,6 +295,102 @@ func relayServer(port int) {
 		PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: udp, RelayAddressGenerator: relay()}},
 		ListenerConfigs:   []turn.ListenerConfig{{Listener: must(net.Listen("tcp4", addr)), RelayAddressGenerator: relay()}},
 	}))
+}
+
+// unevenRelay is set in the server's process of an uneven sample.
+var unevenRelay bool
+
+// uneven is the same transport over relays that take a different time each, so that packets of one connection overtake
+// one another: what the stack and the queue that orders them (qwdtt/reorder.go) hold then, and the speed.
+func uneven(s sample) sample {
+	serve := s.serve
+	s.name += " uneven"
+	s.serve = func() {
+		unevenRelay = true
+		serve()
+	}
+	return s
+}
+
+type datagram struct {
+	due  time.Time
+	data []byte
+	addr net.Addr
+}
+
+// unevenConn delays what each client's address sends and gets by 0 to 32 ms, in order.
+type unevenConn struct {
+	net.PacketConn
+	access sync.Mutex
+	ways   map[string]*unevenWay
+	came   chan datagram
+}
+
+type unevenWay struct {
+	delay     time.Duration
+	out, back chan datagram
+}
+
+func unevenWays(conn net.PacketConn) net.PacketConn {
+	c := &unevenConn{PacketConn: conn, ways: map[string]*unevenWay{}, came: make(chan datagram, 1024)}
+	go func() {
+		block := make([]byte, 64<<10)
+		for {
+			n, addr, err := conn.ReadFrom(block)
+			if err != nil {
+				close(c.came)
+				return
+			}
+			w := c.way(addr)
+			w.send(w.out, block[:n], addr)
+		}
+	}()
+	return c
+}
+
+func (c *unevenConn) way(addr net.Addr) *unevenWay {
+	c.access.Lock()
+	defer c.access.Unlock()
+	w := c.ways[addr.String()]
+	if w == nil {
+		w = &unevenWay{delay: time.Duration(len(c.ways)%9) * 4 * time.Millisecond, out: make(chan datagram, 2048), back: make(chan datagram, 2048)}
+		c.ways[addr.String()] = w
+		go func() {
+			for d := range w.out {
+				time.Sleep(time.Until(d.due))
+				c.came <- d
+			}
+		}()
+		go func() {
+			for d := range w.back {
+				time.Sleep(time.Until(d.due))
+				_, _ = c.PacketConn.WriteTo(d.data, d.addr)
+			}
+		}()
+	}
+	return w
+}
+
+// send drops what does not fit, as a relay does.
+func (w *unevenWay) send(way chan datagram, data []byte, addr net.Addr) {
+	select {
+	case way <- datagram{time.Now().Add(w.delay), bytes.Clone(data), addr}:
+	default:
+	}
+}
+
+func (c *unevenConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	d, ok := <-c.came
+	if !ok {
+		return 0, nil, net.ErrClosed
+	}
+	return copy(p, d.data), d.addr, nil
+}
+
+func (c *unevenConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+	w := c.way(addr)
+	w.send(w.back, p, addr)
+	return len(p), nil
 }
 
 // leaseRelay makes the client's account helper hand out that relay, where it would ask a call service.

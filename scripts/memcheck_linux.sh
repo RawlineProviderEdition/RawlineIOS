@@ -56,4 +56,10 @@ for name in "${nearest[@]}"; do
     go tool pprof -top -nodecount=40 -hide='^sync\.|^runtime\.|common/buf\.|bytespool' -sample_index=inuse_space "$SERVERS/memcheck" "$RUNNER_TEMP/heap.$when" 2>/dev/null | sed -n 5,46p || true
   done
 done
+# The speed over uneven relays without the order of the packets, beside which the table below has it with.
+if [ "${PART:-0}" = 0 ]; then
+  echo "uneven relays, packets as they come:"
+  sudo env ONLY=" uneven" MEMCHECK_HOLD=1ns PARALLEL=1 PART=0 PARTS=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
+  echo "all samples:"
+fi
 sudo env LIMIT_MB=50 PARALLEL=2 PART="${PART:-0}" PARTS="${PARTS:-1}" SERVERS="$SERVERS" SSL_CERT_FILE="$SERVERS/jitsi-ca.pem" "$SERVERS/memcheck"

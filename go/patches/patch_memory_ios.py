@@ -39,6 +39,7 @@ S3_STREAM = 256 * KB    # yamux gives every stream this much before anything is 
 # A netstack inside the process (gVisor): it offers the server half of what is free.
 # A paused download holds the default; the rest comes as it is read (gVisor's own rule).
 STACK_DEFAULT, STACK_RECEIVE, STACK_SEND = 128 * KB, 1 * MB, 512 * KB
+REORDER_FLOW, REORDER_ALL = 512, 1024  # packets of up to 1400 bytes, for one connection and for the tunnel
 
 
 def replace(path: Path, before: str, after: str, count: int = 1):
@@ -623,6 +624,11 @@ def netstacks(core: Path):
                 f"receive := tcpip.TCPReceiveBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}}}")
         replace(tuning, "send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}",
                 f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_SEND}}}")
+    # Packets that came over many relays wait for the ones before them: no more of them than a window holds.
+    for name in ("qwdtt", "mrtt", "wdttplus", "freeturn"):
+        order = carriers / name / "reorder.go"
+        replace(order, "reorderFlowPackets = 1024\n", f"reorderFlowPackets = {REORDER_FLOW}\n")
+        replace(order, "reorderAllPackets  = 4096\n", f"reorderAllPackets  = {REORDER_ALL}\n")
     for name in ("openflux", "openfluxkey"):
         tunnel = carriers / name / "tunnel"
         replace(tunnel / "tunnel.go", "TCPBufMin     = 4 * 1024 * 1024", f"TCPBufMin     = {64 * KB}")

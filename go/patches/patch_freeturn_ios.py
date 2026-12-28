@@ -7,6 +7,7 @@ usage: patch_freeturn_ios.py <free-turn-proxy checkout> <RawlineIOS third_party/
 free-turn-proxy's internal/ moves to RawlineCore/carriers/freeturn/internal (Go's internal rule lets
 only that tree import it) and the Rawline client (package main) becomes the package root.
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,11 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(upstream / "internal", stage / "internal")
     for f in client.glob("*.go"):
         shutil.copyfile(f, stage / f.name)
+    # Rawline's stack.go puts the packets of many relays back in order (qwdtt/reorder.go).
+    rawline = Path(os.environ["RLIOS_RAWLINE_QWDTT"])
+    for f in (rawline / "freeturn" / "stack.go", rawline / "qwdtt" / "reorder.go"):
+        shutil.copyfile(f, stage / f.name)
+    assert "newTCPReorder(" in (stage / "stack.go").read_text(encoding="utf-8"), "freeturn stack.go changed"
     for sub, target in (("vkauth", "internal/provider/vk/internal/vkauth"), ("vk", "internal/provider/vk"),
                         ("session", "internal/session")):
         for f in (client / "patch" / sub).glob("*.go"):
