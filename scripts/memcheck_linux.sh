@@ -62,6 +62,13 @@ if [ "${PART:-0}" = 0 ]; then
     echo "speed over uneven relays, $([ $hold = off ] && echo "packets in order" || echo "packets as they come"):"
     sudo env ONLY=" uneven" MEMCHECK_HOLD=$hold STALLED=0 UDP=0 DOWN=1 SECONDS=6 PARALLEL=1 PART=0 PARTS=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
   done
+  # And why: each second of it, the sender's view, and with the windows of a computer.
+  for window in "" 1024,8192; do
+    for name in "mrtt 9 udp" "mrtt 9 udp uneven" "qwdtt 9" "qwdtt 9 uneven" "csqtt 2.5.3 10 uneven" "freeturn 12" "wireguard"; do
+      echo "one download, ${window:-our windows}:"
+      sudo env ONLY="$name" EXACT=1 TRACE=1 MEMCHECK_WINDOW=$window STALLED=0 UDP=0 DOWN=1 SECONDS=8 PART=0 PARTS=1 SERVERS="$SERVERS" "$SERVERS/memcheck" || true
+    done
+  done
   echo "all samples:"
 fi
 sudo env LIMIT_MB=50 PARALLEL=2 PART="${PART:-0}" PARTS="${PARTS:-1}" SERVERS="$SERVERS" SSL_CERT_FILE="$SERVERS/jitsi-ca.pem" "$SERVERS/memcheck"

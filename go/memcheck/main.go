@@ -768,7 +768,11 @@ func client(s sample, originAddr string, mixedPort int) error {
 			}
 		}()
 	}
-	time.Sleep(wait)
+	if os.Getenv("TRACE") != "" {
+		trace(s.name, wait, &down, originAddr)
+	} else {
+		time.Sleep(wait)
+	}
 	downRate := float64(down.Load()) * 8 / time.Since(began).Seconds() / 1e6
 	began = time.Now()
 	path := "/"
@@ -816,6 +820,28 @@ func client(s sample, originAddr string, mixedPort int) error {
 	}
 	os.Exit(0)
 	return nil
+}
+
+// trace prints the download's speed of each second, and what the sender at the other end says of the connection.
+func trace(name string, wait time.Duration, down *atomic.Int64, origin string) {
+	var rates []string
+	before := down.Load()
+	for i := range int(wait / time.Second) {
+		time.Sleep(time.Second)
+		now := down.Load()
+		rates = append(rates, fmt.Sprintf("%.0f", float64(now-before)*8/1e6))
+		before = now
+		if i == int(wait/time.Second)-2 {
+			_, port, _ := net.SplitHostPort(origin)
+			said, _ := exec.Command("ss", "-tinO", "state", "established", "sport = :"+port).Output()
+			for _, line := range strings.Split(string(said), "\n") {
+				if strings.Contains(line, "bytes_acked") {
+					fmt.Printf("%-22s sender: %s\n", name, strings.Join(strings.Fields(line), " "))
+				}
+			}
+		}
+	}
+	fmt.Printf("%-22s down, each second: %s Mbit/s\n", name, strings.Join(rates, " "))
 }
 
 // heap saves what is in use now as $HEAP<when>, for go tool pprof.

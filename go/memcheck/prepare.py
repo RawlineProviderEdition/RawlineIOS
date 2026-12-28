@@ -112,6 +112,18 @@ func init() {
 }
 """, encoding="utf-8", newline="\n")
 
+# And with other receive windows: MEMCHECK_WINDOW=<the first>,<the largest>, in KB.
+for name in ("qwdtt", "mrtt", "wdttplus"):
+    path = core / "carriers" / name / "netstack_tuning.go"
+    text = path.read_text(encoding="utf-8")
+    before = "\tfor _, option := range []tcpip.SettableTransportProtocolOption"
+    assert text.count(before) == 1 and text.count("import (\n") == 1, "netstack_tuning.go changed"
+    path.write_text(text.replace("import (\n", 'import (\n\t"fmt"\n\t"os"\n', 1).replace(before, """\tvar first, most int
+	if n, _ := fmt.Sscanf(os.Getenv("MEMCHECK_WINDOW"), "%d,%d", &first, &most); n == 2 {
+		receive.Default, receive.Max = first<<10, most<<10
+	}
+""" + before, 1), encoding="utf-8", newline="\n")
+
 # What a CSQTT client says goes to the bridge alone, which keeps only what it understands.
 path = core / "carriers" / "qwdtt" / "csqtt_bridge.go"
 text = path.read_text(encoding="utf-8")

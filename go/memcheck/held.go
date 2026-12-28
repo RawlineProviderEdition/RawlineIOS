@@ -21,6 +21,9 @@ import (
 
 const testSecret = "memcheck"
 
+// arguments are this process's: the transports put their own in os.Args when they start.
+var arguments = os.Args
+
 // testInbound is the config's inbound for the tests and its rules.
 func testInbound(core map[string]any) (in any, rules []any) {
 	for _, item := range core["inbounds"].([]any) {
@@ -78,7 +81,7 @@ func testHeld(s sample, running rlios.Profile, origin string, get func() (net.Co
 		return errors.New("the test inbound let in a wrong password")
 	}
 	if running.Type == "mrtt" {
-		stop, err := child(s.name, append([]string{"ping"}, os.Args[2:]...)...)
+		stop, err := child(s.name, append([]string{"ping"}, arguments[2:]...)...)
 		if err != nil {
 			return err
 		}
