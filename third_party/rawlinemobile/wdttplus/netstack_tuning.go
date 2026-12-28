@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"time"
 	"unsafe"
 
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -23,7 +24,9 @@ func tuneNetstack(network *netstack.Net) {
 	moderate := tcpip.TCPModerateReceiveBufferOption(true)
 	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}
 	send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}
-	for _, option := range []tcpip.SettableTransportProtocolOption{&moderate, &receive, &send} {
+	// As Rawline's qwdtt/netstack_tuning.go: relays answer unevenly, and what comes 200 ms late is not lost.
+	patience := tcpip.TCPMinRTOOption(600 * time.Millisecond)
+	for _, option := range []tcpip.SettableTransportProtocolOption{&moderate, &receive, &send, &patience} {
 		_ = s.SetTransportProtocolOption(tcp.ProtocolNumber, option)
 	}
 }

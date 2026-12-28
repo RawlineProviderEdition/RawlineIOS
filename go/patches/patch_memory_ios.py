@@ -624,6 +624,11 @@ def netstacks(core: Path):
                 f"receive := tcpip.TCPReceiveBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}}}")
         replace(tuning, "send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}",
                 f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_SEND}}}")
+    # FreeTurn's stack: 512 packets of its queue hold a whole send buffer of ours.
+    free = carriers / "freeturn/stack.go"
+    replace(free, "link := channel.New(1024, uint32(mtu),", "link := channel.New(512, uint32(mtu),")
+    replace(free, "send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}",
+            f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_SEND}}}")
     # Packets that came over many relays wait for the ones before them: no more of them than a window holds.
     for name in ("qwdtt", "mrtt", "wdttplus", "freeturn"):
         order = carriers / name / "reorder.go"
