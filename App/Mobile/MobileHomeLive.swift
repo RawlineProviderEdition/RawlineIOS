@@ -196,6 +196,7 @@ struct CurrentConnectionsView: View {
     @State private var expanded: Set<String> = []
     @AppStorage("show-closed-connections") private var showClosed = true
     @State private var choosing = false
+    @State private var held: HeldConnections?
 
     private struct Site: Identifiable {
         let id: String
@@ -241,6 +242,12 @@ struct CurrentConnectionsView: View {
         .sheet(isPresented: $choosing) {
             SwitchSheet(title: Text("Соединения")) { Toggle("Показывать недавно закрытые", isOn: $showClosed) }.mobileThemed()
         }
+        .sheet(item: $held) { held in
+            ConnectionMenu(held: held, close: closeConnections) { all in
+                expanded = all ? Set(sites.map(\.id)) : []
+            }
+            .mobileThemed()
+        }
         .onAppear(perform: follow)
         .onDisappear { model.stop() }
         .onChange(of: vpn.status) { _ in follow() }
@@ -255,34 +262,50 @@ struct CurrentConnectionsView: View {
         }
     }
 
+    /// The site and each of its connections are rows of their own to touch: holding one lights and opens it alone.
     private func row(_ site: Site) -> some View {
         let open = expanded.contains(site.id)
         let routes = Set(site.connections.map { route($0) })
-        return Button {
-            if open { expanded.remove(site.id) } else { expanded.insert(site.id) }
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(open ? "▾" : "▸")  \(site.id) (\(site.open))").font(.geologica(15, .bold)).lineLimit(1)
-                Text([routes.count == 1 ? routes.first ?? "" : "", Self.traffic(site.up, site.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                    .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
-                if open {
-                    ForEach(site.connections) { c in
-                        Rectangle().fill(palette.muted.opacity(0.2)).frame(height: 1).padding(.vertical, 7)
-                        Text(c.closed == nil ? c.host : c.host + " · " + String(localized: "закрыто")).font(.geologica(14)).lineLimit(1)
-                            .foregroundStyle(c.closed == nil ? palette.text : palette.muted)
-                        Text([c.network, route(c), Self.traffic(c.up, c.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                            .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
+        let toggle = { if open { expanded.remove(site.id) } else { expanded.insert(site.id) } }
+        return VStack(alignment: .leading, spacing: 0) {
+            HoldRow(tap: toggle) {
+                held = HeldConnections(host: site.id, rule: "", open: site.connections.filter { $0.closed == nil }.map(\.id), whole: true)
+            } content: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(open ? "▾" : "▸")  \(site.id) (\(site.open))").font(.geologica(15, .bold)).lineLimit(1)
+                    Text([routes.count == 1 ? routes.first ?? "" : "", Self.traffic(site.up, site.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                        .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+            }
+            if open {
+                ForEach(site.connections) { c in
+                    Rectangle().fill(palette.muted.opacity(0.2)).frame(height: 1).padding(.horizontal, 14)
+                    HoldRow(tap: toggle) {
+                        held = HeldConnections(host: c.site, rule: c.rule, open: c.closed == nil ? [c.id] : [], whole: false)
+                    } content: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.closed == nil ? c.host : c.host + " · " + String(localized: "закрыто")).font(.geologica(14)).lineLimit(1)
+                                .foregroundStyle(c.closed == nil ? palette.text : palette.muted)
+                            Text([c.network, route(c), Self.traffic(c.up, c.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                                .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
                     }
                 }
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .glass(MobilePalette.row)
-            .opacity(site.open > 0 ? 1 : 0.5)
         }
-        .buttonStyle(PressScale())
+        .multilineTextAlignment(.leading)
+        .clipShape(RoundedRectangle(cornerRadius: MobilePalette.row))
+        .glass(MobilePalette.row)
+        .opacity(site.open > 0 ? 1 : 0.5)
         .foregroundStyle(palette.text)
+    }
+
+    private func closeConnections(_ ids: [String]) {
+        Task {
+            if await !model.close(ids, secret: store.settings.apiSecret) { store.message = String(localized: "Не удалось закрыть соединение") }
+        }
     }
 
     /// The connection's way, by the servers' names.

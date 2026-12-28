@@ -188,6 +188,17 @@ final class StatsModel: ObservableObject {
         await loadConnections(secret: secret)
     }
 
+    /// False when the tunnel did not take one of them.
+    func close(_ ids: [String], secret: String) async -> Bool {
+        var closed = true
+        for id in ids {
+            let reply = try? await URLSession.shared.data(for: CoreAPI.request("/connections/\(id)", method: "DELETE", secret: secret))
+            if !(200..<300).contains((reply?.1 as? HTTPURLResponse)?.statusCode ?? 0) { closed = false }
+        }
+        await loadConnections(secret: secret)
+        return closed
+    }
+
     static func rate(_ bytes: Double) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary) + "/s"
     }

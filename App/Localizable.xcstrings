@@ -3520,6 +3520,306 @@
           }
         }
       }
+    },
+    "Действия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "Сейчас действует маршрутизация подписки, правила клиента не применяются.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription's routing is in effect, the client's rules do not apply."
+          }
+        }
+      }
+    },
+    "Этот профиль маршрутизации обновляется по ссылке.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This routing profile is updated from its link."
+          }
+        }
+      }
+    },
+    "Сработало правило: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched rule: %@"
+          }
+        }
+      }
+    },
+    "Изменить правила в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the rules in “%@”"
+          }
+        }
+      }
+    },
+    "Другой сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another server"
+          }
+        }
+      }
+    },
+    "Копировать адрес": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the address"
+          }
+        }
+      }
+    },
+    "Скопировано: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied: %@"
+          }
+        }
+      }
+    },
+    "Закрыть все соединения (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close all connections (%lld)"
+          }
+        }
+      }
+    },
+    "Закрыть соединение": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the connection"
+          }
+        }
+      }
+    },
+    "Развернуть всё": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand all"
+          }
+        }
+      }
+    },
+    "Свернуть всё": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse all"
+          }
+        }
+      }
+    },
+    "Прокси": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy"
+          }
+        }
+      }
+    },
+    "Правила «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rules of “%@”"
+          }
+        }
+      }
+    },
+    "Правила сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server's rules"
+          }
+        }
+      }
+    },
+    "Отмеченное попадает в эти правила; снятая галка удаляет правило.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is ticked goes into these rules; clearing a tick removes the rule."
+          }
+        }
+      }
+    },
+    "Отмеченное идёт через выбранный сервер; снятая галка удаляет правило.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is ticked goes through the chosen server; clearing a tick removes the rule."
+          }
+        }
+      }
+    },
+    "Правила сохранятся в новом маршрутном профиле «%@», и он станет текущим.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rules will be saved in a new routing profile, “%@”, which becomes the current one."
+          }
+        }
+      }
+    },
+    "Профиль маршрутизации «%@».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing profile “%@”."
+          }
+        }
+      }
+    },
+    "Выберите сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a server"
+          }
+        }
+      }
+    },
+    "Назад": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "сейчас в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "now in “%@”"
+          }
+        }
+      }
+    },
+    "раньше сработает %@ в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ in “%2$@” is matched first"
+          }
+        }
+      }
+    },
+    "Мои правила": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My rules"
+          }
+        }
+      }
+    },
+    "Адреса напрямую": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct addresses"
+          }
+        }
+      }
+    },
+    "Заблокированные адреса": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked addresses"
+          }
+        }
+      }
+    },
+    "Адреса в обход WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Addresses past WARP"
+          }
+        }
+      }
+    },
+    "Адреса через прокси": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Addresses through the proxy"
+          }
+        }
+      }
+    },
+    "Правила сохранены в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rules are saved in “%@”"
+          }
+        }
+      }
+    },
+    "Не удалось закрыть соединение": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection could not be closed"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
