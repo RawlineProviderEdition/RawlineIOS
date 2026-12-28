@@ -20,7 +20,8 @@ enum WarpProfiles {
     static func isWarp(_ profile: StoredProfile) -> Bool { profile.type != "chain" && usesWarp(profile) }
 
     static func modeName(_ profile: StoredProfile) -> String {
-        profile.type == "masque" ? "MASQUE" : profile.json.contains("\"amnezia_wg\"") || profile.json.contains("\"jc\"") ? "AmneziaWG" : "WireGuard"
+        if opensThroughServer(profile) { return String(localized: "MASQUE, смена региона") }
+        return profile.type == "masque" ? "MASQUE" : profile.json.contains("\"amnezia_wg\"") || profile.json.contains("\"jc\"") ? "AmneziaWG" : "WireGuard"
     }
 
     /// The server before it only opens its tunnel; the traffic goes directly.
@@ -141,7 +142,7 @@ final class WarpMaker: ObservableObject {
         ("auto", "", "Попробует все три вида и добавит первый, который подключился."),
         ("wireguard", "WireGuard", "Самый быстрый, но в некоторых сетях его блокируют."),
         ("amnezia", "AmneziaWG", "Тот же WireGuard с маскировкой: помогает, когда обычный блокируют."),
-        ("masque", "MASQUE", "Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую."),
+        ("masque", "MASQUE", "Похож на обычный HTTPS. Только он может сменить регион через сервер и при этом пускать трафик напрямую."),
     ]
 
     /// The profile of the first kind that opened a page; nil with `problem` set, or when the window was closed. With
@@ -204,7 +205,7 @@ final class WarpMaker: ObservableObject {
                 : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
         } else if let server {
             problem = busy ? Self.busyText(server)
-                : handshakeOnly ? String(localized: "WARP открылся через сервер «\(server.name)» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Через сервер только подключиться».")
+                : handshakeOnly ? String(localized: "WARP открылся через сервер «\(server.name)» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».")
                 : String(localized: "Через сервер «\(server.name)» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.")
         } else {
             draft = first
@@ -426,9 +427,20 @@ struct WarpAddView: View {
         return typed.isEmpty ? WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)) : typed
     }
 
+    private var through: StoredProfile? { WarpView.servers(store).first { $0.id == server } }
+    /// The server only opens the tunnel and gives it its region.
+    private var direct: Bool { handshakeOnly && kind == "masque" && through != nil }
+
+    private var regionNote: LocalizedStringKey {
+        if through == nil { return "Регион останется вашим. Чтобы сменить его, выберите сервер в нужной стране." }
+        if direct { return "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения и должен пропускать UDP. Подключайтесь к готовой цепочке." }
+        if kind == "masque" { return "Регион станет как у сервера, но весь трафик пойдёт через него. Включите галку выше, чтобы трафик шёл напрямую." }
+        return "Регион станет как у сервера, но весь трафик пойдёт через него. Менять регион и пускать трафик напрямую умеет только MASQUE."
+    }
+
     var body: some View {
         let servers = WarpView.servers(store)
-        let through = servers.first { $0.id == server }
+        let through = through, direct = direct
         NavigationStack {
             Form {
                 Group {
@@ -453,16 +465,12 @@ struct WarpAddView: View {
                         NavigationLink { WarpServerPicker(servers: servers, choice: $server) } label: {
                             LabeledContent("Подключать", value: through?.name ?? String(localized: "Напрямую, без сервера"))
                         }
-                        if through != nil { Toggle("Добавить и готовую цепочку «сервер → WARP»", isOn: $chained) }
-                        if through != nil, kind == "masque" {
-                            Toggle(isOn: $handshakeOnly) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Через сервер только подключиться, дальше напрямую")
-                                    Text("Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP.")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }
+                        if through != nil {
+                            // Only a connection that starts at the server changes the region.
+                            Toggle("Добавить и готовую цепочку «сервер → WARP»", isOn: Binding(get: { chained || direct }, set: { chained = $0 })).disabled(direct)
+                            if kind == "masque" { Toggle("Сменить регион через сервер, а трафик пускать напрямую", isOn: $handshakeOnly) }
                         }
+                        Text(regionNote).font(.footnote).foregroundStyle(.secondary)
                         LabeledContent("Название") {
                             TextField(WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)), text: $name)
                                 .multilineTextAlignment(.trailing)
@@ -517,9 +525,9 @@ struct WarpAddView: View {
     }
 
     private func start() {
-        let through = WarpView.servers(store).first { $0.id == server }
+        let through = through, direct = direct
         Task {
-            guard let made = await maker.make(kind, through: through, handshakeOnly: handshakeOnly && kind == "masque" && through != nil,
+            guard let made = await maker.make(kind, through: through, handshakeOnly: direct,
                                              settings: store.settings, registration: WarpRegistration.json()) else { return }
             save(made)
         }
@@ -527,7 +535,7 @@ struct WarpAddView: View {
 
     private func save(_ json: String) {
         do {
-            _ = try store.keepWarp(json, name: title, group: group, chainAfter: chained ? server : nil)
+            _ = try store.keepWarp(json, name: title, group: group, chainAfter: chained || direct ? server : nil)
             dismiss()
         } catch { maker.failed(error) }
     }

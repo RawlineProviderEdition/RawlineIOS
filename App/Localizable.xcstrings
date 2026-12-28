@@ -3411,36 +3411,6 @@
         }
       }
     },
-    "Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Looks like ordinary HTTPS. Through a server it can change the region and still carry the traffic directly."
-          }
-        }
-      }
-    },
-    "Через сервер только подключиться, дальше напрямую": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only connect through the server, then go directly"
-          }
-        }
-      }
-    },
-    "Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sites will see the server's region, and the traffic will go directly. The server must pass UDP."
-          }
-        }
-      }
-    },
     "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP": {
       "localizations": {
         "en": {
@@ -3461,22 +3431,92 @@
         }
       }
     },
-    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Через сервер только подключиться».": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WARP did not open fully through the server “%@” or did not move to the direct connection. This happens when the server does not pass UDP, your network blocks Cloudflare, or the server reaches another Cloudflare node. Choose another server or turn off “Only connect through the server”."
-          }
-        }
-      }
-    },
     "зависит от приложения, устройства или сети: здесь не проверяется": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "depends on the app, device or network: not checked here"
+          }
+        }
+      }
+    },
+    "Сменить регион через сервер, а трафик пускать напрямую": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the region through the server, send the traffic directly"
+          }
+        }
+      }
+    },
+    "Регион останется вашим. Чтобы сменить его, выберите сервер в нужной стране.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region stays yours. To change it, choose a server in the country you need."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, но весь трафик пойдёт через него. Менять регион и пускать трафик напрямую умеет только MASQUE.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, but all traffic goes through it. Only MASQUE can change the region and send the traffic directly."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, но весь трафик пойдёт через него. Включите галку выше, чтобы трафик шёл напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, but all traffic goes through it. Tick the box above to send the traffic directly."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения и должен пропускать UDP. Подключайтесь к готовой цепочке.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, and the traffic goes directly at your own line's speed. The server is needed only while connecting and must pass UDP. Connect to the ready chain."
+          }
+        }
+      }
+    },
+    "Похож на обычный HTTPS. Только он может сменить регион через сервер и при этом пускать трафик напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like ordinary HTTPS. Only it can change the region through a server and still send the traffic directly."
+          }
+        }
+      }
+    },
+    "MASQUE, смена региона": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MASQUE, region change"
+          }
+        }
+      }
+    },
+    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP did not open through the server “%@” or did not move to the direct line. This happens when the server does not pass UDP, your network blocks Cloudflare or the server reaches another Cloudflare node. Choose another server or clear “Change the region through the server”."
           }
         }
       }

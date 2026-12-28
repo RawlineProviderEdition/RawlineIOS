@@ -626,7 +626,7 @@ extension ProtocolForms {
                 Field(key: "mtu", path: "mtu", title: "MTU", kind: .number, fallback: "1280"),
                 Field(key: "http_version", path: "http_version", title: "Версия HTTP", kind: .choice, options: [("Оставить по умолчанию", "0"), ("HTTP/2", "2"), ("HTTP/3", "3")], fallback: "0"),
                 Field(key: "disable_version_fallback", path: "disable_version_fallback", title: "Отключить откат версии", kind: .toggle),
-                Field(key: "detour_handshake_only", path: "detour_handshake_only", title: "Через сервер только подключиться, дальше напрямую", kind: .toggle),
+                Field(key: "detour_handshake_only", path: "detour_handshake_only", title: "Сменить регион через сервер, а трафик пускать напрямую", kind: .toggle),
             ]),
             Section(title: "Настройки безопасности", fields: [
                 Field(key: "tls.server_name", path: "tls.server_name", title: "SNI (индикация имени сервера)", kind: .text),

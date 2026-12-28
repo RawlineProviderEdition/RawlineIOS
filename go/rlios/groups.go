@@ -88,7 +88,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		out["detour"] = detour
 		if out["type"] == "masque" && out["detour_handshake_only"] == true && fmt.Sprint(out["http_version"]) == "2" {
 			return fmt.Errorf("%s: перейти на прямое подключение умеет только HTTP/3: поставьте в WARP HTTP/3 "+
-				"или выключите «Через сервер только подключиться»", firstNonEmpty(p.Name, "WARP MASQUE"))
+				"или выключите «Сменить регион через сервер»", firstNonEmpty(p.Name, "WARP MASQUE"))
 		}
 	}
 	if out["type"] == "mieru" && !strings.EqualFold(str(out["transport"]), "UDP") {

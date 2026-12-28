@@ -277,7 +277,7 @@ func overTCP(warp Profile, server string) (Profile, error) {
 	}
 	if warp.Outbound["detour_handshake_only"] == true {
 		return warp, fmt.Errorf("WARP может перейти на прямое подключение только по UDP, а «%s» передаёт только TCP: "+
-			"выберите другой сервер или выключите в WARP «Через сервер только подключиться»", server)
+			"выберите другой сервер или выключите в WARP «Сменить регион через сервер»", server)
 	}
 	out := copyMap(warp.Outbound)
 	out["http_version"] = 2
