@@ -1,0 +1,22 @@
+- Repo: `RawlineProviderEdition/RawlineProviderEditioniOS`, default branch `dev`; fork of `ttrroyy/RawlineIOS`.
+- Stack: Swift 5/SwiftUI (`iOS 16+`), `NEPacketTunnelProvider`, XcodeGen (`project.yml`); Go `1.27.2`/`gomobile` (`RawlineCore.xcframework`); Rust `XCFrameworks` (`AivpnCore`, `RlCsqtt*`, `RlSlipstream`).
+- Pinned core/deps live in `core.properties` (`RAWLINE_CORE_REF`, `QWDTT_REF`, `GO_VERSION`, `GOMOBILE_VERSION`); do not drift pins casually.
+- Required Go checks: `cd go/rlios && test -z "$(gofmt -l .)"`.
+- Required Go checks: `cd go/rlios && go vet ./...`.
+- Required Go checks: `cd go/rlios && GOOS=darwin GOARCH=arm64 go vet ./...`.
+- Required Go checks: `cd go/rlios && go test -count=1 ./...`.
+- Required Swift renewal check: `swiftc Shared/MaxRenewal.swift tests/max-renewal/main.swift -o /tmp/max-renewal && /tmp/max-renewal`.
+- Required Swift policy check: `swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o /tmp/provider-policy && /tmp/provider-policy`.
+- Provider invariant: `hide-url: 1` latches permanent managed mode and never downgrades; persist in `ManagedLedger` (`managed_subscriptions.json`); reconcile on every load, restore flags stripped from `profiles.json`, and fail closed on a corrupted ledger.
+- Provider invariant: zero managed subscription URL/host/server-config leaks in UI, sharing/QR/copy, backups (`ManagedBackupPolicy.swift`), diagnostics/logs (`Diagnostics.swift`); managed servers are read-only and excluded from export/import collision paths.
+- Provider invariant: INCY/Happ provider routing is mandatory for managed subscriptions, fails closed before tunnel start if missing/invalid, and is read-only (never editable or quick-switchable); display only the JSON route name via `providerRouteDisplayName` with no `"Маршрутизация провайдера:"` prefix.
+- Provider invariant: `block_quic`, `bypass_lan`, `strict_route`, and `subscription_hwid` are locked ON across Swift + Go; managed mode also forces `lan_share=false`, `dashboard=false`, `stats=false` while keeping WARP landing proxy allowed.
+- Provider invariant: subscription request identity is locked to User-Agent `Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92-<commit>` (base without hash for unexpanded builds), HWID headers enabled, and strict TLS (`allowInsecureRequests = false`); keep UA/HWID/insecure toggles hidden or locked.
+- Provider invariant: "Проверить текущее подключение" shows latency + country flag and 2-letter code only; never show the exit IP.
+- iOS guardrail: `NEPacketTunnelProvider` has a ~50 MB jetsam budget; keep Go carriers in-process via `go/patches/carrierpatch.py` (no subprocesses), preserve `patch_memory_ios.py` tuning and `UnderNetworkExtension` oom-killer behavior.
+- iOS guardrail: support re-signed/sideloaded IPAs (no assumed App Group): keep dynamic App Group/.appex discovery (`Shared/AppGroup.swift`), inline `active-config.json` handoff (`App/VPNController.swift` -> `Tunnel/PacketTunnelProvider.swift`), IPC tunnel logs, and bundled `.srs` fallback.
+- iOS guardrail: app-process probes with an active VPN must bind physical interfaces via `IP_BOUND_IF`/`IPV6_BOUND_IF`; preserve `third_party/rawlinemobile/carriers/olcrtc/protect_bridge.go`, `go/rlios/bootstrap_doh_darwin.go`, `go/rlios/carrier_more_core.go`, and `go/rlios/urltest_core.go`.
+- Go guardrail: mandatory `gofmt` before every commit; on any shared Go signature change, grep and update every `//go:build rlios_core` `*_core.go` file because Linux/macOS `go vet`/`go test` do not compile them.
+- CI guardrail: CircleCI runs on `m4pro.medium` (Xcode `27.1.0`) with cached `RawlineCore` + Rust frameworks; use `[skip ci]` on docs-only commits.
+- Upstream guardrail: keep Provider Edition changes modular (dedicated files/helpers) so syncs from `ttrroyy/RawlineIOS` stay low-conflict.
+- Security guardrail: never log or commit secrets, tokens, certificates, provisioning profiles (`*.mobileprovision`), keystores, or live subscription URLs.
