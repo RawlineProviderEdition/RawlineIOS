@@ -240,6 +240,10 @@ func parseMrtt(link string) (Profile, error) {
 			}
 		}
 	}
+	if str(access["prov"]) == "teams" {
+		// Rawline's own name in sa, which MRTT's app skips: the calls of VK Teams instead of the server's accounts.
+		provider, named, useServer = "teams", true, false
+	}
 	cfg := map[string]any{"peer": peer, "password": secret, "device_id": newDeviceID(),
 		"turn_transport": relayString("mrtt", "turn_transport", "udp"), "native_srtp": relayString("mrtt", "srtp_mode", "auto"), "custom_turn_ips": "", "diag_key": value("dk"), "network_dns": publicResolvers, "workers": workers}
 	p := Profile{Name: name, Type: "mrtt", Carrier: cfg, Native: true}
@@ -248,6 +252,7 @@ func parseMrtt(link string) (Profile, error) {
 	if !named {
 		account = relayString("mrtt", "provider", "teams")
 	}
+	p.AccountAssumed = !named && (!useServer || grant == nil)
 	switch {
 	case (!useServer || grant == nil) && account == "teams":
 		p.Account = "teams"
@@ -529,8 +534,8 @@ func parseTarvis(link string) (Profile, error) {
 	if len(hashes) == 0 {
 		// No hashes: TURN comes from the bound VK account through the loopback helper
 		// (qwdtt.ServeAccountTURN), or from VK Teams when the user prefers it.
-		p.Account = relayAccount("wdttplus")
-		p.Note = "runs on the bound VK account"
+		p.Account, p.AccountAssumed = relayAccount("wdttplus"), true
+		p.Note = "runs on the TURN account chosen for the server"
 	}
 	return p, nil
 }

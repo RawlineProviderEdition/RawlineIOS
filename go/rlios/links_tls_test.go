@@ -107,7 +107,7 @@ func TestClashKeys(t *testing.T) {
 func TestRoutePortGroup(t *testing.T) {
 	cfg := `{"route":{"final":"proxy","rules":[{"port":[80],"port_range":["1000:2000"],"outbound":"direct"}]}}`
 	for port, want := range map[int]string{80: "direct", 1500: "direct", 443: "proxy"} {
-		out, err := RouteTest(cfg, "1.2.3.4", port, "tcp", "")
+		out, err := RouteTest(cfg, "1.2.3.4", port, "tcp", "", 0)
 		if err != nil || !strings.Contains(out, fmt.Sprintf(`"outbound":%q`, want)) {
 			t.Errorf("port %d: %s %v", port, out, err)
 		}
@@ -172,7 +172,7 @@ func TestClashVMessTLSKeys(t *testing.T) {
 func TestRoutePortNumberAndBadRange(t *testing.T) {
 	for rule, want := range map[string]string{`"port":443`: "direct", `"port":80`: "proxy", `"port_range":"bad"`: "proxy",
 		`"port_range":":500"`: "direct", `"port_range":"500:"`: "proxy"} {
-		out, err := RouteTest(`{"route":{"final":"proxy","rules":[{`+rule+`,"outbound":"direct"}]}}`, "1.2.3.4", 443, "tcp", "")
+		out, err := RouteTest(`{"route":{"final":"proxy","rules":[{`+rule+`,"outbound":"direct"}]}}`, "1.2.3.4", 443, "tcp", "", 0)
 		if err != nil || !strings.Contains(out, fmt.Sprintf(`"outbound":%q`, want)) {
 			t.Errorf("%s: %s %v", rule, out, err)
 		}

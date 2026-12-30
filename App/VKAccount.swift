@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A VK account in one of the account lab's nine slots: the calls token and the device id, in the
 /// Keychain. An account comes from the sign-in in a server's settings (TurnAccountSection), whose web session renews
-/// the token before each launch, or from an imported accounts profile (AccountTransfer, docs/accounts-import.md);
+/// the token before each launch; one that an older version imported has a token alone, which serves while it lasts.
 /// MRTT, qWDTT, CSQTT, WDTT Plus and FreeTurn profiles that run on an account get its token when the app connects.
 @MainActor
 final class VKAccountStore: ObservableObject {
@@ -43,7 +43,7 @@ final class VKAccountStore: ObservableObject {
         var expires: Date
         var user: String
         var deviceID: String
-        /// The web session of an account signed in here; an imported one has only its token.
+        /// The web session of an account signed in here; one imported by an older version has only its token.
         var cookies: [VKWebSession.Cookie]?
         var agent: String?
         var name: String?
@@ -65,7 +65,11 @@ final class VKAccountStore: ObservableObject {
         for n in available { try slot(n).reload() }
         let same = available.first { slot($0).session?.user == account.user }
         let nameless = wanted.flatMap { slot($0).session?.user.isEmpty == true ? $0 : nil }
-        guard let target = same ?? nameless ?? available.first(where: { slot($0).session == nil }) else {
+        let free = available.filter { slot($0).session == nil }
+        // The slot whose removed account the server still asks for, else one no server asks for: a new account must
+        // not take over the servers of a removed one.
+        let asked = VKAccountChoice.slots
+        guard let target = same ?? nameless ?? free.first(where: { $0 == wanted }) ?? free.first(where: { !asked.contains($0) }) ?? free.first else {
             throw VKError(String(localized: "Нет свободного места: удалите один из девяти аккаунтов"))
         }
         try slot(target).keep(account)
@@ -92,20 +96,6 @@ final class VKAccountStore: ObservableObject {
         guard status != errSecItemNotFound else { return }
         guard status == errSecSuccess else { throw VKError(String(localized: "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.")) }
         if let saved = Self.read(account) { session = saved }
-    }
-
-    /// A token from an imported accounts profile; without a lifetime it is kept a year (a long-lived token).
-    func importSession(token: String, user: String, deviceID: String?, expires: Date?) throws {
-        let device = deviceID.flatMap { $0.isEmpty ? nil : $0 } ?? session?.deviceID ?? UUID().uuidString.lowercased()
-        let next = Session(token: token, expires: expires ?? Date().addingTimeInterval(365 * 86400), user: user, deviceID: device)
-        let status = Self.write(next, account)
-        guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
-        session = next
-    }
-
-    /// Puts back what an import that failed half way had replaced.
-    func restore(_ previous: Session?) {
-        if Self.write(previous, account) == errSecSuccess { session = previous }
     }
 
     /// Removes the account; false (and the account stays shown) when the Keychain refused, so it does not
@@ -154,17 +144,17 @@ final class VKAccountStore: ObservableObject {
                 token = now.token
             }
             guard let token else {
-                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → стрелка у «Источника TURN» → Войти заново."))
             }
             return ["token": token, "device_id": now.deviceID]
         }
         guard current.expires > Date() else {
-            throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
+            throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → стрелка у «Источника TURN»)")
         }
         return ["token": current.token, "device_id": current.deviceID]
     }
 
-    static let missing = "Нет аккаунта VK: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)"
+    static let missing = "Нет аккаунта VK: добавьте его в настройках сервера (Изменить → стрелка у «Источника TURN»)"
 
     private static func read(_ account: String) -> Session? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
@@ -194,12 +184,24 @@ enum VKAccountChoice {
     private static let key = "vk-account-choice"
 
     static func slot(for profile: StoredProfile) -> Int? {
-        (UserDefaults.standard.dictionary(forKey: key)?[choiceKey(profile)] as? Int)
+        let all = UserDefaults.standard.dictionary(forKey: key)
+        // The link is the key of earlier versions, until the store has moved it (TurnChoice.settle).
+        return (all?[profile.id.uuidString] ?? profile.link.flatMap { all?[$0] }) as? Int
     }
 
     static func set(_ slot: Int?, for profile: StoredProfile) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        all[choiceKey(profile)] = slot
+        all[profile.id.uuidString] = slot
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    /// The slots some server has chosen.
+    static var slots: Set<Int> { Set((UserDefaults.standard.dictionary(forKey: key) ?? [:]).values.compactMap { $0 as? Int }) }
+
+    /// The slot of a removed account for the servers that ran on it (TurnAccounts.remove).
+    static func keep(_ slot: Int, for profiles: [StoredProfile]) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        for profile in profiles { all[profile.id.uuidString] = slot }
         UserDefaults.standard.set(all, forKey: key)
     }
 
@@ -208,14 +210,18 @@ enum VKAccountChoice {
 
     static let teamsTypes: Set<String> = ["mrtt", "qwdtt", "wdttplus", "freeturn", "csqtt"]
 
-    /// By link, so a subscription update keeps the choice.
-    private static func choiceKey(_ profile: StoredProfile) -> String { profile.link ?? profile.id.uuidString }
+    static func change(_ change: ([String: Int]) -> [String: Int]) {
+        let all = (UserDefaults.standard.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Int }
+        let next = change(all)
+        if next != all { UserDefaults.standard.set(next, forKey: key) }
+    }
 
     @MainActor
     static func account(for profile: StoredProfile) async throws -> [String: String] {
         if let n = slot(for: profile), n > 0 {
             let store = VKAccountStore.slot(n)
-            guard store.session != nil else { throw VKError("Аккаунт VK профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            try store.reload()
+            guard store.session != nil else { throw VKError(String(localized: "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams")) }
             return try await store.freshAccount()
         }
         guard let first = VKAccountStore.linked.first else { throw VKError(VKAccountStore.missing) }

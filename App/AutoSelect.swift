@@ -75,16 +75,25 @@ struct AutoSelectView: View {
     @EnvironmentObject private var vpn: VPNController
     @StateObject private var model = AutoSelectModel()
 
+    private var running: StoredProfile? { vpn.status == .connected ? store.selected : nil }
+
+    /// The group's servers are known before the core has said how they are.
+    private var members: [AutoSelectModel.Member] {
+        guard model.members.isEmpty, model.error == nil, let running else { return model.members }
+        return AutoSelectModel.names(running).enumerated().map { .init(tag: "\($0.offset)", name: $0.element, delay: nil) }
+    }
+
     var body: some View {
         Form {
-            if let error = model.error {
+            if let error = running == nil ? String(localized: "Подключитесь к группе автовыбора") : model.error {
                 Section { Text(error).foregroundStyle(.secondary) }.mobileRow()
             }
-            if let now = model.now {
-                Section("Сейчас используется") { Text(now).font(.headline) }.mobileRow()
+            // There from the start: the list below does not move when the core says which one it is.
+            if running != nil, model.error == nil {
+                Section("Сейчас используется") { Text(model.now ?? "…").font(.headline) }.mobileRow()
             }
             Section {
-                ForEach(model.members) { member in
+                ForEach(members) { member in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(member.name)
@@ -111,7 +120,7 @@ struct AutoSelectView: View {
                     guard let profile = store.selected else { return }
                     Task { await model.probe(profile: profile, secret: store.settings.apiSecret, states: vpn.autoSelectStates()) }
                 }
-                .disabled(model.testing || model.members.isEmpty)
+                .disabled(model.testing || members.isEmpty)
             } header: {
                 Text("Серверы группы")
             } footer: {
@@ -122,10 +131,7 @@ struct AutoSelectView: View {
         .navigationTitle("Автовыбор")
         .toolbar(.visible, for: .navigationBar)
         .task(id: vpn.status) {
-            guard vpn.status == .connected, let profile = store.selected else {
-                model.error = String(localized: "Подключитесь к группе автовыбора")
-                return
-            }
+            guard let profile = running else { return }
             while !Task.isCancelled {
                 await model.load(profile: profile, secret: store.settings.apiSecret, states: profile.stallCheck ? vpn.autoSelectStates() : [:])
                 try? await Task.sleep(nanoseconds: 5_000_000_000)

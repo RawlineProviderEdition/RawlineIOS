@@ -340,6 +340,17 @@ func main() {
 			}
 			return p, err
 		},
+		"masque opened through a server": func() (rlios.Profile, error) {
+			first, err := rlios.ParseLink("hysteria2://p@hy.example.com:443?sni=a.example.com")
+			if err != nil {
+				return first, err
+			}
+			warp, err := rlios.ParseLink(masqueSample() + "&detour_handshake_only=true")
+			if err != nil {
+				return warp, err
+			}
+			return rlios.NewGroup("chain", "", []rlios.Profile{first, warp})
+		},
 		"vless": func() (rlios.Profile, error) { return parsed[0], nil },
 		"xray":  func() (rlios.Profile, error) { return parsed[2], nil },
 		// The resolvers as the form writes them.

@@ -93,7 +93,8 @@ extension ProfileStore {
         }
         for (order, group) in groups.enumerated() {
             let members = "[" + group.members.map(String.init).joined(separator: ",") + "]"
-            exec("INSERT INTO groups (id, name, url, profiles_json) VALUES (?, ?, ?, ?)", [group.id, group.name, group.url, members])
+            exec("INSERT INTO groups (id, skip_auto_update, name, url, profiles_json) VALUES (?, ?, ?, ?, ?)",
+                 [group.id, group.url.map(RliosIsInlineSubscription) == true ? 1 : 0, group.name, group.url, members])
             exec("INSERT INTO groups_order (group_id, display_order) VALUES (?, ?)", [group.id, Int64(order)])
         }
         exec("INSERT INTO entity_ids (profile_last_id, group_last_id, route_profile_last_id, otp_profile_last_id) VALUES (?, ?, 0, 0)",
@@ -254,8 +255,24 @@ extension ProfileStore {
                 blockedGroupIDs.insert(gid)
                 return
             }
-            guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
             let name = text(stmt, 1)
+            // An address that carries its servers: nothing to fetch on a schedule.
+            if RliosIsInlineSubscription(url) {
+                let title = name.isEmpty ? "MRTT" : name
+                if let existingSub = db.subscriptions.first(where: { $0.url == url }) {
+                    if existingSub.isManaged {
+                        blockedGroupIDs.insert(gid)
+                        return
+                    }
+                    subscriptions[gid] = existingSub
+                } else {
+                    subscriptions[gid] = Subscription(name: title, url: url, autoUpdate: false)
+                }
+                return
+            }
+            guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
+            // A subscription already here keeps its own id, so the backup's servers join it rather than a
+            // copy that is then left out (which orphaned them).
             if let existingSub = db.subscriptions.first(where: { $0.url == url }) {
                 if existingSub.isManaged {
                     blockedGroupIDs.insert(gid)
@@ -346,7 +363,7 @@ extension View {
     }
 }
 
-/// Files that come in or go out through the temporary folder: backups, account profiles, logs.
+/// Files that come in or go out through the temporary folder: backups, logs.
 enum TransferFile {
     /// Exports hold keys and tokens. Sharing may still read the file after the sheet closes, so it goes an hour
     /// later, the next time the app comes forward.

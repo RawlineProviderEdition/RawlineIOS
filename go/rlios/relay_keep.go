@@ -78,9 +78,12 @@ func KeepRelaySettings(freshJSON, oldJSON string) string {
 	}
 	// The account a server without calls runs on: the guest service or a bound account is the user's choice. One
 	// that now runs on calls of its own needs no account, whatever ran it before.
-	guest := func(a string) bool { return a == "vk" || a == "teams" }
+	guest := func(a string) bool { return a == "vk" || a == "teams" || a == "max" }
 	if guest(fresh.Account) && guest(old.Account) {
-		fresh.Account = old.Account
+		// Only a service the link has come to name stands above one that was this device's default.
+		if fresh.AccountAssumed || !old.AccountAssumed {
+			fresh.Account, fresh.AccountAssumed = old.Account, old.AccountAssumed
+		}
 	} else if fresh.Account != "" && old.Account == "" && hasCallAccess(c) {
 		fresh.Account = ""
 	}

@@ -82,7 +82,7 @@ final class ServerTestsModel: ObservableObject {
     var busy: Bool { speedRunning || serviceRunning }
 
     func speed(_ profile: StoredProfile, settings: String) {
-        if ProfileStore.heldByTunnel(profile) {
+        if ProfileStore.busy(profile) {
             speedResult = Speed(error: "Сессия этого сервера занята туннелем: отключите VPN для теста")
             return
         }
@@ -123,7 +123,7 @@ final class ServerTestsModel: ObservableObject {
     }
 
     func services(_ profile: StoredProfile, settings: String) {
-        if ProfileStore.heldByTunnel(profile) {
+        if ProfileStore.busy(profile) {
             serviceError = "Сессия этого сервера занята туннелем: отключите VPN для теста"
             return
         }

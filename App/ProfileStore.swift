@@ -8,7 +8,19 @@ final class ProfileStore: ObservableObject {
     /// The one store of the app process (the UI and the background subscription refresh).
     static let shared = ProfileStore()
 
-    @Published private(set) var db = ProfileDatabase.load()
+    @Published private(set) var db = ProfileDatabase.load() { didSet { dbVersion &+= 1 } }
+    /// Move on with every change of the servers and of the pings: what is made of them is made once (HomeServers).
+    private(set) var dbVersion = 0
+    private(set) var latencyVersion = 0
+    private var counts: (version: Int, groups: [String: Int]) = (-1, [:])
+
+    /// How many servers a group has; "" is the user's own.
+    func count(_ group: String) -> Int {
+        if counts.version != dbVersion {
+            counts = (dbVersion, db.profiles.reduce(into: [:]) { $0[$1.group ?? "", default: 0] += 1 })
+        }
+        return counts.groups[group] ?? 0
+    }
     @Published var settings = VPNSettings.load()
     @Published var message: String?
     /// The group an import has just gone to, for the home screen to show; `home`: from any screen above it too.
@@ -17,8 +29,19 @@ final class ProfileStore: ObservableObject {
         var home: Bool
     }
     @Published var revealed: Revealed?
+    /// A link with several servers, waiting for the user's choice of where they go.
+    struct ServerSet: Identifiable {
+        let id = UUID()
+        var link: String
+        /// The servers as the parser gave them.
+        var output: String
+        var name: String
+        var count: Int
+        var group: String
+    }
+    @Published var offeredSet: ServerSet?
     /// Last URL-test result per profile: milliseconds, or -1 for a failure.
-    @Published private(set) var latency: [UUID: Int] = [:]
+    @Published private(set) var latency: [UUID: Int] = [:] { didSet { latencyVersion &+= 1 } }
     @Published private(set) var testing = false
     private var testCallback: URLTestCallback?
     /// Exit IP and country per profile ("203.0.113.5 · DE"), or the error.
@@ -50,6 +73,7 @@ final class ProfileStore: ObservableObject {
             }
         }
         upgradeEngines()
+        if !unread { TurnChoice.settle(db.profiles) }
     }
 
     /// Reads the servers again when the first load could not (the app became active after an unlock).
@@ -67,21 +91,27 @@ final class ProfileStore: ObservableObject {
         db = fresh
         unread = false
         upgradeEngines()
+        TurnChoice.settle(db.profiles)
     }
 
     /// Servers saved before VLESS REALITY moved to Xray (as RawlineMobile runs it) move now, from
     /// their link: sing-box's REALITY failed "reality verification failed" where Xray connects.
     private func upgradeEngines() {
         var changed = false
-        for index in db.profiles.indices where db.profiles[index].type == "vless" && db.profiles[index].link != nil {
+        var profiles = db.profiles
+        // One that is on Xray already has nowhere to move: parsing hundreds of them held up every launch.
+        for index in profiles.indices where profiles[index].type == "vless" && profiles[index].link != nil && !profiles[index].json.contains("\"xray\":{") {
             var error: NSError?
-            let upgraded = RliosUpgradeProfile(db.profiles[index].json, &error)
+            let upgraded = RliosUpgradeProfile(profiles[index].json, &error)
             if error == nil, !upgraded.isEmpty {
-                db.profiles[index].json = upgraded
+                profiles[index].json = upgraded
                 changed = true
             }
         }
-        if changed { try? db.save() }
+        if changed {
+            db.profiles = profiles
+            try? db.save()
+        }
     }
 
     var selected: StoredProfile? {
@@ -90,7 +120,9 @@ final class ProfileStore: ObservableObject {
 
     func select(_ profile: StoredProfile) {
         db.selected = profile.id
-        persist()
+        guard !unread else { return }
+        // Nothing else has changed: the file of a large subscription is written without holding up the screen.
+        db.saveLater { [weak self] error in self?.message = error.localizedDescription }
     }
 
     func delete(at offsets: IndexSet, in list: [StoredProfile]) {
@@ -141,9 +173,16 @@ final class ProfileStore: ObservableObject {
     /// subscription URL is added as a subscription and fetched.
     func importText(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An accounts profile is imported only where accounts are added: in a server's settings.
-        if trimmed.hasPrefix("{"), trimmed.contains("\"rawline_accounts\"") {
-            message = "Это профиль аккаунтов VK и MAX: импортируйте его в настройках сервера: Изменить → Добавить TURN аккаунт"
+        // The accounts profile of older versions holds tokens: it is no server, and no error may quote it.
+        if trimmed.contains("rawline_accounts") {
+            message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN»")
+            return
+        }
+        // mrttsub:// links carry their servers in themselves: each becomes a subscription of its own, by the name it has.
+        let inline = InlineSubscription.find(trimmed)
+        if !inline.isEmpty {
+            for sub in inline where !sub.name.isEmpty { await addSubscription(url: sub.link, name: sub.name) }
+            if inline.contains(where: \.name.isEmpty) { message = InlineSubscription.damaged }
             return
         }
         // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.
@@ -183,6 +222,22 @@ final class ProfileStore: ObservableObject {
             message = error.localizedDescription
             return
         }
+        // One rawline://add link with several servers: a subscription of its own or this group, as the user says.
+        if RliosIsInlineSubscription(trimmed) {
+            let servers = StoredProfile.fromParserOutput(output, group: nil)
+            if servers.count > 1 {
+                // The menu or the window it was asked from is still closing, and a sheet asked for meanwhile never opens.
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                let group = db.subscriptions.first { $0.id.uuidString == importGroup }?.name ?? String(localized: "Список серверов")
+                offeredSet = ServerSet(link: trimmed, output: output, name: servers[0].name, count: servers.count, group: group)
+                return
+            }
+        }
+        addServers(output)
+    }
+
+    /// Servers read from a link or a text, into the group open on the home screen.
+    func addServers(_ output: String) {
         let place = db.subscriptions.contains { $0.id.uuidString == importGroup } ? importGroup : nil
         var added = StoredProfile.fromParserOutput(output, group: place)
         if place != nil { for i in added.indices { added[i].local = true } }
@@ -191,6 +246,10 @@ final class ProfileStore: ObservableObject {
         persist()
         if !added.isEmpty { revealed = Revealed(group: place ?? "", home: false) }
         message = String(localized: "Добавлено профилей: \(added.count)")
+        // rlios' filesNote: the server named files of the device it came from.
+        if added.contains(where: { $0.note?.contains("file paths removed") == true }) {
+            message = String(localized: "Добавлено профилей: \(added.count). Пути к файлам сертификатов и ключей убраны: этих файлов здесь нет, вставьте их содержимое")
+        }
     }
 
     /// An HTTP proxy's link may carry parameters (?path=, ?security=…): the parser tells it from a subscription's.
@@ -222,11 +281,6 @@ final class ProfileStore: ObservableObject {
             // An edited server stays in its subscription.
             profile.group = old.group
             profile.local = old.local
-            // An edit drops the link, and the chosen account is remembered by it.
-            if profile.link != old.link {
-                VKAccountChoice.set(VKAccountChoice.slot(for: old), for: profile)
-                MAXAccountChoice.set(MAXAccountChoice.slot(for: old), for: profile)
-            }
             db.profiles[i] = profile
         } else {
             profile.group = group
@@ -281,6 +335,8 @@ final class ProfileStore: ObservableObject {
         }
         var sub = Subscription(name: initialName, url: url)
         if hidden { sub.hidden = true }
+        // Such a link says the same every time: nothing to fetch on a schedule.
+        if RliosIsInlineSubscription(url) { sub.autoUpdate = false }
         db.subscriptions.append(sub)
         persist()
         // Its window opens at once and fills when the servers have come.
@@ -296,15 +352,19 @@ final class ProfileStore: ObservableObject {
     /// HWID headers when enabled, Happ's encrypted responses, the provider's metadata, routing and name filters.
     /// Goes through the tunnel when the VPN is on.
     func update(_ sub: Subscription) async {
-        guard let url = URL(string: sub.url), !updating.contains(sub.id) else { return }
+        let inline = RliosIsInlineSubscription(sub.url)
+        guard let url = inline ? URL(fileURLWithPath: "/") : URL(string: sub.url), !updating.contains(sub.id) else { return }
         updating.insert(sub.id)
         defer { updating.remove(sub.id) }
         do {
             let effectiveUA = RequestIdentity.defaultUserAgent()
-            let (body, headers, finalURL) = try await Self.fetch(url, hwid: RequestIdentity.sendHWID,
-                                                                  timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
-                                                                  userAgent: effectiveUA,
-                                                                  insecure: RequestIdentity.allowInsecureRequests)
+            // A link that carries its servers is its own content: read again, without the network.
+            if inline, !RliosReadsInlineSubscription(sub.url) { throw InlineSubscription.Damaged() }
+            let (body, headers, finalURL): (String, [String: String], String) = try await inline ? (sub.url, [:], "")
+                : Self.fetch(url, hwid: RequestIdentity.sendHWID,
+                             timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
+                             userAgent: effectiveUA,
+                             insecure: RequestIdentity.allowInsecureRequests)
             var error: NSError?
             let headerJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: headers)) ?? Data("{}".utf8), as: UTF8.self)
             let tag = headers.first { $0.key.caseInsensitiveCompare("Encrypt-Tag") == .orderedSame }?.value ?? ""
@@ -399,16 +459,17 @@ final class ProfileStore: ObservableObject {
             let sent = db.profiles.filter { $0.group == sub.id.uuidString && $0.local != true }
             let own = db.profiles.filter { $0.group == sub.id.uuidString && $0.local == true }
             // A server the provider still lists keeps its id: pins, the selection and test results stay on it.
-            var oldIDs: [String: UUID] = [:]
+            // Copies of one server take theirs in order.
+            var oldIDs: [String: [UUID]] = [:]
             for p in sent {
                 let key = p.link.flatMap { $0.isEmpty ? nil : $0 } ?? p.json
-                if oldIDs[key] == nil { oldIDs[key] = p.id }
+                oldIDs[key, default: []].append(p.id)
             }
             var reused = Set<UUID>()
             var unmatched: [Int] = []
             for i in fresh.indices {
                 let key = fresh[i].link.flatMap { $0.isEmpty ? nil : $0 } ?? fresh[i].json
-                if let id = oldIDs[key], reused.insert(id).inserted { fresh[i].id = id } else { unmatched.append(i) }
+                if let id = oldIDs[key]?.first(where: { !reused.contains($0) }), reused.insert(id).inserted { fresh[i].id = id } else { unmatched.append(i) }
             }
             // One whose link has changed (a new key or address) is known by its name and protocol, when only one
             // server of the subscription had them: route rules that go through it keep going there.
@@ -446,9 +507,12 @@ final class ProfileStore: ObservableObject {
             }
             for i in fresh.indices where fresh[i].native {
                 var old = previous[fresh[i].id]
-                if old == nil, let found = byAddress[RliosRelayAddress(fresh[i].json)], found.count == 1, reused.insert(found[0].id).inserted {
-                    old = found[0]
-                    fresh[i].id = found[0].id
+                // Copies at one address are told apart by their names, those of one name by their order.
+                if old == nil, let found = byAddress[RliosRelayAddress(fresh[i].json)],
+                   let one = found.count == 1 ? found[0] : found.first(where: { $0.name == fresh[i].name && !reused.contains($0.id) }),
+                   reused.insert(one.id).inserted {
+                    old = one
+                    fresh[i].id = one.id
                 }
                 if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
             }
@@ -648,14 +712,16 @@ final class ProfileStore: ObservableObject {
     /// One test session at a time, as RawlineMobile's TestSessionClient: a new one replaces the running one
     /// at once, so pressing the test again starts the spinners over instead of being ignored.
     func test(_ profiles: [StoredProfile]) {
-        // A server whose session the running tunnel holds is not tested: the test would take it over
-        // (RawlineMobile's CarrierPool shares it instead; the app and the extension are separate processes).
-        let list = profiles.filter { !Self.heldByTunnel($0) }
+        // A server whose session the running tunnel holds is tested through it, unless another password or device
+        // makes it a session of its own that would take the tunnel's over.
+        let list = profiles.filter { !Self.busy($0, ping: true) }
         guard !list.isEmpty else { return }
         if testing { RliosStopURLTests() }
         testRun += 1
         let run = testRun
-        for profile in list { latency[profile.id] = nil }
+        var cleared = latency
+        for profile in list { cleared[profile.id] = nil }
+        latency = cleared
         pinging = Set(list.map(\.id))
         testing = true
         let callback = URLTestCallback(
@@ -677,7 +743,7 @@ final class ProfileStore: ObservableObject {
         let options = settings
         Task {
             // Each server on its own account; a token may be asked for first.
-            let json = "[" + (await VPNController.testJSON(list)).joined(separator: ",") + "]"
+            let json = "[" + (await VPNController.testJSON(list, ping: true)).joined(separator: ",") + "]"
             guard testRun == run, testing else { return }
             preparing = false
             var error: NSError?
@@ -711,7 +777,7 @@ final class ProfileStore: ObservableObject {
     /// Exit IP and country of one server, measured in the app process.
     func ipTest(_ profile: StoredProfile) {
         guard ipCallbacks[profile.id] == nil else { return }
-        if Self.heldByTunnel(profile) {
+        if Self.busy(profile) {
             exitInfo[profile.id] = "✕ сессия этого сервера занята туннелем"
             return
         }
@@ -847,9 +913,18 @@ final class ProfileStore: ObservableObject {
         return ""
     }
 
-    static func heldByTunnel(_ profile: StoredProfile) -> Bool {
-        guard let running = VPNController.tunnelProfileJSON else { return false }
-        return ([running] + VPNController.tunnelRouteJSON).contains { RliosSharesRemoteSession($0, profile.json) }
+    /// The running tunnel holds the session of this server: another one from the app would take it over.
+    static func heldByTunnel(_ profile: StoredProfile) -> Bool { throughTunnel(profile) != nil }
+
+    /// It holds the session and the server cannot be tested through it: the password or the device is another one.
+    static func busy(_ profile: StoredProfile, ping: Bool = false) -> Bool { throughTunnel(profile, ping: ping) == RliosBusy }
+
+    /// What is tested in place of a server whose session the tunnel holds (rlios.HeldProfile); nil when it holds none.
+    static func throughTunnel(_ profile: StoredProfile, ping: Bool = false) -> String? {
+        guard let running = VPNController.tunnelProfileJSON else { return nil }
+        let json = RliosHeldProfile("[" + ([running] + VPNController.tunnelRouteJSON).joined(separator: ",") + "]", profile.json, shared.settings.apiSecret, ping)
+        if json.isEmpty { return nil }
+        return VPNController.tunnelUp ? json : RliosBusy
     }
 
     nonisolated private static func flag(_ country: String) -> String {
@@ -903,6 +978,14 @@ final class ProfileStore: ObservableObject {
         SubscriptionAccessPolicy.isManaged(selected, in: db.subscriptions)
     }
 
+    /// The routing profile in effect has other rules now: a running tunnel reloads, unless it goes by the provider's own.
+    func routeProfileChanged() {
+        guard let selected else { return }
+        let sub = db.subscriptions.first { $0.id.uuidString == selected.group }
+        if let sub, sub.route != nil, sub.useRoute != false { return }
+        routeChanges += 1
+    }
+
     func saveSettings() {
         guard !settingsUnread else { return }
         let enforced = ManagedRuntimePolicy.enforceProviderSettings(settings)
@@ -912,6 +995,7 @@ final class ProfileStore: ObservableObject {
 
     /// Replaces everything at once (restoring a backup).
     func replaceAll(database: ProfileDatabase, settings newSettings: VPNSettings) {
+        TurnChoice.replace(db.profiles, with: database.profiles)
         db = database
         settings = newSettings
         saveSettings()

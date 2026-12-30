@@ -125,6 +125,7 @@ final class RouteImports: ObservableObject {
             guard let fresh = try Self.read(try await Self.fetch(address)).profile else { throw URLError(.cannotParseResponse) }
             // Read again: it may have been edited or deleted meanwhile.
             guard var profile = routes.profiles.first(where: { $0.id == id }) else { return nil }
+            let before = Self.effect(profile)
             let off = Set(profile.rules.filter(\.disabled).map(\.name))
             profile.rules = fresh.rules.map { rule in
                 var rule = rule
@@ -135,10 +136,20 @@ final class RouteImports: ObservableObject {
             profile.defaultBlock = fresh.defaultBlock
             profile.updated = Date()
             routes.upsert(profile)
+            // The tunnel runs under this profile: it takes the new rules, as after an edit.
+            if routes.currentID == id, Self.effect(profile) != before { ProfileStore.shared.routeProfileChanged() }
             return nil
         } catch {
             return "\(old.name): \(error.localizedDescription)"
         }
+    }
+
+    /// What of a profile the tunnel sees. Every reading gives the rules new ids, which mean nothing to it.
+    private static func effect(_ profile: RouteProfileModel) -> RouteProfileModel {
+        var profile = profile
+        profile.updated = nil
+        for i in profile.rules.indices { profile.rules[i].id = profile.id }
+        return profile
     }
 
     func updateAll() async {

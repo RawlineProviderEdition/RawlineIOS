@@ -109,9 +109,9 @@ struct GroupBuilderView: View {
 struct QRScannerView: View {
     @Environment(\.dismiss) private var dismiss
     let onCode: (String) -> Void
-    @State private var denied = false
+    @State private var denied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
     /// The camera view is made only once access is granted: a session set up before the answer stays black.
-    @State private var allowed = false
+    @State private var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
 
     var body: some View {
         NavigationStack {

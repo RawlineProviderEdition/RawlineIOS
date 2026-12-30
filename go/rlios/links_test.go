@@ -259,6 +259,20 @@ func TestMasqueLinkValues(t *testing.T) {
 	}
 }
 
+func TestMasqueOpenedThroughServer(t *testing.T) {
+	p, err := WarpProfile("masque", WarpIdentity{PrivateKey: "KEY", PeerPublicKey: "PEER", Endpoint: "162.159.198.1", IPv4: "172.16.0.2"})
+	if err != nil || p.Outbound["detour_handshake_only"] != nil {
+		t.Fatal(p.Outbound, err)
+	}
+	if p, err = openedThroughServer(p); err != nil || p.Outbound["detour_handshake_only"] != true || p.Outbound["http_version"] != 3 || p.Name != "WARP MASQUE" {
+		t.Fatal(p.Outbound, p.Name, err)
+	}
+	b, _ := json.Marshal(p)
+	if again := mustParse(t, ShareLink(string(b))); again.Outbound["detour_handshake_only"] != true || again.Outbound["private_key"] != "KEY" {
+		t.Fatal(again.Outbound)
+	}
+}
+
 func TestNetworkLimitIsTCPOnly(t *testing.T) {
 	server := func(network any) Profile {
 		return Profile{Type: "vless", Outbound: map[string]any{"type": "vless", "network": network, "transport": map[string]any{"type": "ws"}}}

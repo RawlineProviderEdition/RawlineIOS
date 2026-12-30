@@ -35,9 +35,9 @@ type RouteVerdict struct {
 }
 
 // RouteTest walks configJSON's route rules for a connection to host:port over network ("tcp"/"udp") whose
-// sniffed protocol is protocol (may be empty). A host name is resolved for the IP rules, as sing-box does
-// when a rule needs the address.
-func RouteTest(configJSON, host string, port int, network, protocol string) (string, error) {
+// sniffed protocol is protocol (may be empty). ipVersion is 4 or 6 for a connection of that family, 0 for either. A host
+// name is resolved for the IP rules, as sing-box does when a rule needs the address.
+func RouteTest(configJSON, host string, port int, network, protocol string, ipVersion int) (string, error) {
 	var cfg struct {
 		Route struct {
 			Rules []map[string]any `json:"rules"`
@@ -54,10 +54,22 @@ func RouteTest(configJSON, host string, port int, network, protocol string) (str
 	if network == "" {
 		network = "tcp"
 	}
+	family := "ip"
+	switch ipVersion {
+	case 0:
+	case 4, 6:
+		family += strconv.Itoa(ipVersion)
+	default:
+		return "", fmt.Errorf("unknown IP version %d", ipVersion)
+	}
 	var addrs []netip.Addr
 	domain := ""
 	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		addrs = []netip.Addr{a.Unmap()}
+		a = a.Unmap()
+		if ipVersion != 0 && a.Is4() != (ipVersion == 4) {
+			return "", fmt.Errorf("%s is not an IPv%d address", a, ipVersion)
+		}
+		addrs = []netip.Addr{a}
 	} else {
 		domain = host
 	}
@@ -69,7 +81,7 @@ func RouteTest(configJSON, host string, port int, network, protocol string) (str
 		resolved = true
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", domain)
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, family, domain)
 		if err == nil {
 			for _, ip := range ips {
 				addrs = append(addrs, ip.Unmap())
@@ -94,7 +106,13 @@ func RouteTest(configJSON, host string, port int, network, protocol string) (str
 		if sniffed {
 			proto = protocol
 		}
-		matched, note := matchRule(rule, domain, &addrs, resolve, port, network, proto)
+		matched, note := matchRule(rule, domain, &addrs, resolve, port, network, proto, ipVersion)
+		if resolved && len(addrs) == 0 && note == "" {
+			note = "no address of the domain found"
+			if ipVersion != 0 {
+				note = fmt.Sprintf("the domain has no IPv%d address", ipVersion)
+			}
+		}
 		step.Matched, step.Note = matched, note
 		verdict.Steps = append(verdict.Steps, step)
 		if !matched {
@@ -121,9 +139,16 @@ func RouteTest(configJSON, host string, port int, network, protocol string) (str
 var conditionNames = []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr", "ip_is_private",
 	"port", "port_range", "network", "protocol", "rule_set", "inbound", "ip_version", "network_type", "network_is_expensive", "type"}
 
+// Conditions of other systems, or of what the tester is not told: a full config may have them. Such a rule is not judged;
+// one with nothing else must not pass for a rule without conditions, which takes everything.
+var unjudgedNames = []string{"package_name", "package_name_regex", "process_name", "process_path", "process_path_regex", "user", "user_id",
+	"auth_user", "client", "clash_mode", "wifi_ssid", "wifi_bssid", "source_ip_cidr", "source_ip_is_private", "source_port", "source_port_range",
+	"source_mac_address", "source_hostname", "network_is_constrained", "interface_address", "network_interface_address",
+	"default_interface_address", "preferred_by", "geoip", "geosite", "source_geoip"}
+
 func conditionKeys(rule map[string]any) []string {
 	var keys []string
-	for _, k := range conditionNames {
+	for _, k := range slices.Concat(conditionNames, unjudgedNames) {
 		if _, ok := rule[k]; ok {
 			keys = append(keys, k)
 		}
@@ -180,7 +205,7 @@ func strs(v any) []string {
 
 // matchRule follows sing-box's default rule: the domain items match together (any of them), so do the IP
 // items, and every group present must match; invert flips the result.
-func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve func(), port int, network, protocol string) (bool, string) {
+func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve func(), port int, network, protocol string, ipVersion int) (bool, string) {
 	if len(conditionKeys(rule)) == 0 {
 		return true, ""
 	}
@@ -189,7 +214,7 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 		list, _ := rule["rules"].([]any)
 		for _, item := range list {
 			part, _ := item.(map[string]any)
-			if ok, note := matchRule(part, domain, addrs, resolve, port, network, protocol); !ok {
+			if ok, note := matchRule(part, domain, addrs, resolve, port, network, protocol, ipVersion); !ok {
 				return false, note
 			}
 		}
@@ -200,6 +225,11 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 	}
 	if _, ok := rule["rule_set"]; ok {
 		return false, "remote rule-set: not judged offline"
+	}
+	for _, k := range unjudgedNames {
+		if _, ok := rule[k]; ok {
+			return false, "depends on the app or the device: not judged"
+		}
 	}
 	for _, k := range []string{"network_type", "network_is_expensive"} {
 		if _, ok := rule[k]; ok {
@@ -299,12 +329,20 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 		ok = hit
 	}
 	if version := strs(rule["ip_version"]); ok && len(version) > 0 {
-		resolve()
-		hit := false
-		for _, a := range *addrs {
-			hit = hit || a.Is6() == (version[0] == "6")
+		if ipVersion == 0 {
+			resolve()
+			for i, a := range *addrs {
+				if i > 0 && a.Is6() != (ipVersion == 6) {
+					// A domain with both: the app picks one, and refused on IPv6 it takes IPv4.
+					return false, "depends on the IP version: not judged"
+				}
+				ipVersion = 4
+				if a.Is6() {
+					ipVersion = 6
+				}
+			}
 		}
-		ok = hit
+		ok = ipVersion != 0 && (ipVersion == 6) == (version[0] == "6")
 	}
 	if inv, _ := rule["invert"].(bool); inv {
 		ok = !ok

@@ -460,11 +460,12 @@ struct PrefLabel: View {
     @Environment(\.palette) private var palette
     let title: String
     let summary: String
+    var lines: Int? = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.geologica(16)).foregroundStyle(palette.text)
-            Text(summary).font(.geologica(14)).foregroundStyle(palette.muted).lineLimit(3)
+            Text(summary).font(.geologica(14)).foregroundStyle(palette.muted).lineLimit(lines)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

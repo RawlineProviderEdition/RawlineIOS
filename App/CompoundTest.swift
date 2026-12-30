@@ -60,7 +60,7 @@ final class CompoundTest: ObservableObject {
     }
 
     private func run(_ profiles: [StoredProfile], plan: Plan, store: ProfileStore) async {
-        var passed = profiles.filter { $0.supported && !ProfileStore.heldByTunnel($0) }
+        var passed = profiles.filter { $0.supported && !ProfileStore.busy($0, ping: plan.url) }
         if passed.count < profiles.count {
             log.append(String(localized: "Пропущено серверов: \(profiles.count - passed.count) (не запускаются здесь или заняты туннелем)"))
         }

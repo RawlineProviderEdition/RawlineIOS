@@ -49,6 +49,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 			rest.Name = server.Profile.Name
 			server.Profile = *rest
 		}
+		asked := settings.RouteServers[r.Server].Profile
 		name := firstNonEmpty(server.Profile.Name, server.Profile.Type)
 		for _, other := range running {
 			if sharesSession(other, server.Profile) {
@@ -78,6 +79,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		s.running = one.running
 		s.noteWarps(server.Profile, tag)
 		s.running = nil
+		s.noteTest(asked, tag)
 		tags[r.Server], r.outbound = tag, tag
 		running = append(running, server.Profile)
 		names = append(names, name)

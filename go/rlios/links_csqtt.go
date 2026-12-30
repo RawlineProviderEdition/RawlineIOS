@@ -180,10 +180,10 @@ func parseCsqtt(link string) (Profile, error) {
 		cfg["vk_access_token"], cfg["hash_source"], cfg["vk_anon_path"] = token, "auto_js", "auto_js"
 	case len(hashes) == 0:
 		// A link without calls: the bound VK account makes them (CSQTT's Auto JS source).
-		p.Account = relayAccount("csqtt")
+		p.Account, p.AccountAssumed = relayAccount("csqtt"), true
 		if q.Has("teams") {
 			// The server gives guest links and no call.
-			p.Account = "teams"
+			p.Account, p.AccountAssumed = "teams", false
 		}
 	}
 	return p, nil

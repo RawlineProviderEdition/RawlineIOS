@@ -27,7 +27,7 @@ var formDefaults = map[string]map[string]any{
 	"aivpn":       {"mask": "auto", "polymorphic": false, "adaptive_level": 0, "dns": ""},
 	"openflux":    {"secret": "", "context": ""},
 	"openfluxkey": {"transport": "boards", "doc_url": "", "doc_urls": []any{}, "key_token": "", "e2e_encryption": false},
-	"olcrtc": {"token": "", "channel": "", "dns": "8.8.8.8:53", "options.vp8-fps": "30", "options.vp8-batch": "64",
+	"olcrtc": {"token": "", "channel": "", "dns": "8.8.8.8:53", "options.vp8-fps": "60", "options.vp8-batch": "64",
 		"options.fps": "30", "options.batch": "64", "options.frag": "900", "options.ack-ms": "2000", "options.video-h": "1080",
 		"options.video-fps": "30", "options.video-qr-size": "0", "options.video-tile-module": "4", "options.video-tile-rs": "0",
 		"options.video-codec": "qrcode", "options.video-qr-recovery": "low"},

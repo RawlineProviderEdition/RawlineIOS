@@ -144,7 +144,7 @@ func parseQwdtt(link string) (Profile, error) {
 	p := Profile{Name: firstNonEmpty(q.Get("name"), u.Fragment, "qWDTT "+host), Type: "qwdtt", Carrier: cfg, Native: true}
 	if len(hashes) == 0 {
 		// A link without calls, as an installed server gives it: the bound account makes them, or Teams guests.
-		p.Account = relayAccount("qwdtt")
+		p.Account, p.AccountAssumed = relayAccount("qwdtt"), true
 	}
 	return p, nil
 }
@@ -299,7 +299,7 @@ func parseFreeturn(link string) (Profile, error) {
 	if provider == "vk" {
 		// FreeTurn 5 joins VK calls only from a signed-in account (RawlineMobile's account lab).
 		prof.Note = "runs on the TURN account chosen for the server"
-		prof.Account = relayAccount("freeturn")
+		prof.Account, prof.AccountAssumed = relayAccount("freeturn"), true
 	}
 	return prof, nil
 }

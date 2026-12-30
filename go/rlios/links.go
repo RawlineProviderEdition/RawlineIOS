@@ -45,6 +45,8 @@ type Profile struct {
 
 	// Account: the profile runs on a bound account ("vk"), which the app adds when it connects.
 	Account string `json:"account,omitempty"`
+	// AccountAssumed: the link named none, the account is the relay import defaults' (relayAccount).
+	AccountAssumed bool `json:"account_assumed,omitempty"`
 	// The accounts this server is tested on; only the app's requests for a test carry them (buildProbeConfig).
 	TestVK      *VKAccount                  `json:"test_vk_account,omitempty"`
 	TestMAX     *MAXAccount                 `json:"test_max_account,omitempty"`
@@ -62,16 +64,28 @@ var nativeSchemes = map[string]string{}
 // ParseText splits a pasted text, a QR payload or a subscription body into profiles. Base64
 // subscription bodies, sing-box JSON (one outbound or a full config) and line lists are accepted.
 func ParseText(text string) ([]Profile, error) {
+	profiles, err := parseText(text)
+	for i := range profiles {
+		profiles[i] = withoutForeignFiles(profiles[i])
+	}
+	return profiles, err
+}
+
+func parseText(text string) ([]Profile, error) {
 	text = strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if text == "" {
 		return nil, errors.New("empty input")
 	}
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
-		if profiles, err := parseJSON(text); err == nil {
+		profiles, err := parseJSON(text)
+		if err == nil {
 			for i := range profiles {
 				applyServerDescription(&profiles[i])
 			}
 			return profiles, nil
+		}
+		if unread := (errLinkList{}); errors.As(err, &unread) {
+			return nil, err
 		}
 	}
 	if looksLikeOvpn(text) {
@@ -102,6 +116,9 @@ func ParseText(text string) ([]Profile, error) {
 			text = decoded
 		}
 	}
+	if subs := findMrttSubs(text); subs != nil {
+		text = strings.Join(subs, "\n")
+	}
 	var profiles []Profile
 	var failures []string
 	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {
@@ -111,6 +128,14 @@ func ParseText(text string) ([]Profile, error) {
 		}
 		if isAddLink(line) {
 			list, err := parseAddLink(line)
+			if err != nil {
+				failures = append(failures, err.Error())
+			}
+			profiles = append(profiles, list...)
+			continue
+		}
+		if len(line) > len(mrttSubScheme) && strings.EqualFold(line[:len(mrttSubScheme)], mrttSubScheme) {
+			_, list, err := parseMrttSub(line)
 			if err != nil {
 				failures = append(failures, err.Error())
 			}
@@ -1273,6 +1298,13 @@ func parseJSON(text string) ([]Profile, error) {
 	if err := json.Unmarshal([]byte(text), &raw); err != nil {
 		return nil, err
 	}
+	if links := linkList(raw); links != nil {
+		list, err := parseText(strings.Join(links, "\n"))
+		if err != nil {
+			return nil, errLinkList{err}
+		}
+		return list, nil
+	}
 	var items []any
 	switch v := raw.(type) {
 	case []any:
@@ -1315,7 +1347,7 @@ func parseJSON(text string) ([]Profile, error) {
 	items = slices.Clone(items)
 	for i, item := range items {
 		obj, ok := item.(map[string]any)
-		if _, own := obj["supported"].(bool); !ok || own {
+		if _, own := obj["supported"].(bool); !ok || own || isStoredRelay(obj) {
 			continue
 		}
 		obj, assumed := assumedInsecure(obj)
@@ -1400,7 +1432,7 @@ func parseJSON(text string) ([]Profile, error) {
 		if p, ok := ownProfile(obj); ok {
 			profiles = append(profiles, p)
 			continue
-		} else if _, own := obj["supported"].(bool); own && (obj["outbound"] != nil || obj["xray"] != nil || obj["carrier"] != nil || obj["members"] != nil) {
+		} else if _, own := obj["supported"].(bool); own && hasFold(obj, "outbound", "xray", "carrier", "members", "config") {
 			unread = errors.New("the profile holds something other than a server")
 			continue // its name and type alone would pass for a server
 		}
@@ -1422,18 +1454,15 @@ func parseJSON(text string) ([]Profile, error) {
 			profiles = append(profiles, p)
 			continue
 		}
-		if typ == "wdttplus" && obj["legacy"] != true {
-			p, err := wdttPlusFromStored(obj)
+		if p, ours, err := storedRelay(obj); ours {
 			if err != nil {
-				return nil, err
+				unread = err
+				continue
 			}
 			profiles = append(profiles, p)
 			continue
 		}
 		if !proxyTypes[typ] {
-			if ownLinkTypes[typ] != "" {
-				unread = errOwnLink(typ)
-			}
 			continue
 		}
 		profiles = append(profiles, throughFront(server(obj), singBoxDetour(obj), func(tag string) (frontHop, bool) {

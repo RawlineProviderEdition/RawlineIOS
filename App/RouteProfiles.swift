@@ -1,179 +1,6 @@
 import RawlineCore
 import SwiftUI
 
-/// One rule of a route profile: rlios.RouteRule (RawlineMobile's RouteRule, the fields sing-box can do on iOS).
-struct RouteRuleModel: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var name = ""
-    /// "proxy", "direct", "block" or "warp_bypass" (the selected server without the WARP behind it).
-    var action = "direct"
-    var disabled = false
-    var domain: [String] = []
-    var domainSuffix: [String] = []
-    var domainKeyword: [String] = []
-    var domainRegex: [String] = []
-    var ipCIDR: [String] = []
-    var ipIsPrivate = false
-    var ruleSet: [String] = []
-    var port: [String] = []
-    var network = ""
-    var proto: [String] = []
-    var invert = false
-    /// The server a "proxy" rule goes through instead of the selected one (RawlineMobile's rule outbound).
-    var server: UUID?
-    /// 4, 6 or 0 for both.
-    var ipVersion = 0
-    /// wifi, cellular, ethernet, other.
-    var networkType: [String] = []
-    var expensive = false
-    /// How "block" refuses: "" (an answer), drop or reply.
-    var rejectMethod = ""
-    var noDrop = false
-    var overrideAddress = ""
-    var overridePort = 0
-    var tlsFragment = false
-    var tlsRecordFragment = false
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, action, disabled, domain, invert, network, port, server
-        case ipVersion = "ip_version", networkType = "network_type", expensive = "network_is_expensive"
-        case rejectMethod = "reject_method", noDrop = "no_drop", overrideAddress = "override_address"
-        case overridePort = "override_port", tlsFragment = "tls_fragment", tlsRecordFragment = "tls_record_fragment"
-        case domainSuffix = "domain_suffix", domainKeyword = "domain_keyword", domainRegex = "domain_regex"
-        case ipCIDR = "ip_cidr", ipIsPrivate = "ip_is_private", ruleSet = "rule_set", proto = "protocol"
-    }
-
-    init() {}
-
-    init(name: String) { self.name = name }
-
-    /// Matches every connection: no condition set (RawlineMobile's "Без условий" question).
-    var hasNoConditions: Bool {
-        domain.isEmpty && domainSuffix.isEmpty && domainKeyword.isEmpty && domainRegex.isEmpty && ipCIDR.isEmpty &&
-            ruleSet.isEmpty && port.isEmpty && proto.isEmpty && network.isEmpty && !ipIsPrivate &&
-            ipVersion == 0 && networkType.isEmpty && !expensive
-    }
-
-    /// RouteTexts.ruleConditions: "suffix: google.com +2 · ip: 10.0.0.0/8 · инвертировано".
-    var conditions: String {
-        var parts: [String] = []
-        func list(_ label: String, _ values: [String]) {
-            let items = values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            guard let first = items.first else { return }
-            parts.append(label + ": " + first + (items.count > 1 ? " +\(items.count - 1)" : ""))
-        }
-        list("suffix", domainSuffix)
-        list("domain", domain)
-        list("keyword", domainKeyword)
-        list("regex", domainRegex)
-        list("rule-set", ruleSet)
-        list("ip", ipCIDR)
-        if ipIsPrivate { parts.append(String(localized: "частный IP")) }
-        list("port", port.filter { !$0.contains(":") })
-        list("port range", port.filter { $0.contains(":") })
-        if !proto.isEmpty { parts.append("protocol: " + proto.joined(separator: ",")) }
-        if !network.isEmpty { parts.append("network: " + network) }
-        if ipVersion != 0 { parts.append("IPv\(ipVersion)") }
-        if !networkType.isEmpty { parts.append(networkType.map(Self.networkTitle).joined(separator: ", ")) }
-        if expensive { parts.append(String(localized: "платная сеть")) }
-        if parts.isEmpty { parts.append(String(localized: "все соединения")) }
-        if invert { parts.append(String(localized: "инвертировано")) }
-        return parts.joined(separator: " · ")
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        action = (try? c.decode(String.self, forKey: .action)) ?? "direct"
-        disabled = (try? c.decode(Bool.self, forKey: .disabled)) ?? false
-        domain = (try? c.decode([String].self, forKey: .domain)) ?? []
-        domainSuffix = (try? c.decode([String].self, forKey: .domainSuffix)) ?? []
-        domainKeyword = (try? c.decode([String].self, forKey: .domainKeyword)) ?? []
-        domainRegex = (try? c.decode([String].self, forKey: .domainRegex)) ?? []
-        ipCIDR = (try? c.decode([String].self, forKey: .ipCIDR)) ?? []
-        ipIsPrivate = (try? c.decode(Bool.self, forKey: .ipIsPrivate)) ?? false
-        ruleSet = (try? c.decode([String].self, forKey: .ruleSet)) ?? []
-        port = (try? c.decode([String].self, forKey: .port)) ?? []
-        network = (try? c.decode(String.self, forKey: .network)) ?? ""
-        proto = (try? c.decode([String].self, forKey: .proto)) ?? []
-        invert = (try? c.decode(Bool.self, forKey: .invert)) ?? false
-        server = try? c.decode(UUID.self, forKey: .server)
-        ipVersion = (try? c.decode(Int.self, forKey: .ipVersion)) ?? 0
-        networkType = (try? c.decode([String].self, forKey: .networkType)) ?? []
-        expensive = (try? c.decode(Bool.self, forKey: .expensive)) ?? false
-        rejectMethod = (try? c.decode(String.self, forKey: .rejectMethod)) ?? ""
-        noDrop = (try? c.decode(Bool.self, forKey: .noDrop)) ?? false
-        overrideAddress = (try? c.decode(String.self, forKey: .overrideAddress)) ?? ""
-        overridePort = (try? c.decode(Int.self, forKey: .overridePort)) ?? 0
-        tlsFragment = (try? c.decode(Bool.self, forKey: .tlsFragment)) ?? false
-        tlsRecordFragment = (try? c.decode(Bool.self, forKey: .tlsRecordFragment)) ?? false
-    }
-
-    static func networkTitle(_ type: String) -> String {
-        switch type {
-        case "wifi": return "Wi-Fi"
-        case "cellular": return String(localized: "Мобильная сеть")
-        case "ethernet": return "Ethernet"
-        default: return String(localized: "Другая")
-        }
-    }
-
-    /// What the rule matches, for its row.
-    var summary: String {
-        var parts: [String] = []
-        let lists: [(String, [String])] = [("", domain), ("*.", domainSuffix), ("~", domainKeyword), ("re:", domainRegex),
-                                           ("", ipCIDR), ("", ruleSet), ("port ", port), ("", proto)]
-        for (prefix, values) in lists where !values.isEmpty {
-            parts.append(values.prefix(3).map { prefix + $0 }.joined(separator: ", ") + (values.count > 3 ? " +\(values.count - 3)" : ""))
-        }
-        if ipIsPrivate { parts.append(String(localized: "частные адреса")) }
-        if !network.isEmpty { parts.append(network.uppercased()) }
-        if parts.isEmpty { return String(localized: "без условий") }
-        return (invert ? "НЕ " : "") + parts.joined(separator: " · ")
-    }
-}
-
-/// A route profile (RawlineMobile's RouteProfile): ordered rules and where the rest goes.
-struct RouteProfileModel: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var name = ""
-    /// The route's final: through the server (true) or direct.
-    var proxyByDefault = true
-    /// The default outbound "block" (RawlineMobile's chip): what no rule matched is refused.
-    var defaultBlock: Bool?
-    var rules: [RouteRuleModel] = []
-    /// A remote profile (RawlineMobile's is_remote): its rules come from this address.
-    var remoteURL: String?
-    var autoUpdate: Bool?
-    var updated: Date?
-    /// DNS servers of its own, instead of the settings'.
-    var remoteDNS: String?
-    var directDNS: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, rules, proxyByDefault = "global_proxy", defaultBlock = "default_block"
-        case remoteURL = "remote_url", autoUpdate = "auto_update", updated, remoteDNS = "remote_dns", directDNS = "direct_dns"
-    }
-
-    /// RawlineMobile's default outbound chips: proxy, direct or block.
-    var defaultOutbound: String {
-        get { defaultBlock == true ? "block" : proxyByDefault ? "proxy" : "direct" }
-        set {
-            defaultBlock = newValue == "block" ? true : nil
-            proxyByDefault = newValue != "direct"
-        }
-    }
-
-    /// rlios.ProviderRoute, what VPNSettings.route_profile takes.
-    var coreObject: Any? {
-        var plain = self
-        (plain.remoteURL, plain.autoUpdate, plain.updated) = (nil, nil, nil)
-        guard let data = try? JSONEncoder().encode(plain) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data)
-    }
-}
-
 /// The route profiles and which one is current; nil current is the Default profile (only the shared rules).
 @MainActor
 final class RouteProfileStore: ObservableObject {
@@ -384,6 +211,10 @@ struct RouteProfileEditor: View {
             Section {
                 ForEach($profile.rules) { $rule in
                     RouteRuleRow(rule: $rule) { editingRule = rule }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button { duplicate(rule.id) } label: { Label("Дублировать", systemImage: "plus.square.on.square") }
+                                .tint(SubscriptionSwipe.shareColor)
+                        }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) { remove(rule) } label: { Label("Удалить", systemImage: "trash") }
                         }
@@ -393,7 +224,7 @@ struct RouteProfileEditor: View {
             } header: {
                 Text("Правила (\(profile.rules.count))")
             } footer: {
-                Text("Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните, чтобы удалить.")
+                Text("Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните влево, чтобы удалить, вправо, чтобы дублировать.")
             }.mobileRow()
             Section {
                 ownDNS("Удалённый DNS", $profile.remoteDNS)
@@ -433,6 +264,8 @@ struct RouteProfileEditor: View {
             NavigationStack {
                 RouteRuleEditor(rule: rule, isNew: !profile.rules.contains { $0.id == rule.id }) { saved in
                     if let i = profile.rules.firstIndex(where: { $0.id == saved.id }) { profile.rules[i] = saved } else { profile.rules.append(saved) }
+                } duplicate: { saved in
+                    duplicate(saved.id)
                 } delete: { gone in
                     remove(gone)
                 }
@@ -469,6 +302,15 @@ struct RouteProfileEditor: View {
         }
     }
 
+    /// A copy right under the rule, the same in everything but its name.
+    private func duplicate(_ id: UUID) {
+        guard let i = profile.rules.firstIndex(where: { $0.id == id }) else { return }
+        var copy = profile.rules[i]
+        copy.id = UUID()
+        copy.name = RuleCopyName.copy(of: copy.name, among: profile.rules.map(\.name))
+        withAnimation { profile.rules.insert(copy, at: i + 1) }
+    }
+
     private func close() {
         if profile != original { unsavedPrompt = true } else { dismiss() }
     }
@@ -492,13 +334,7 @@ struct RouteProfileEditor: View {
 
     /// RouteProfileActivity.nextRuleName: rule_N after the highest N in use.
     static func nextRuleName(_ rules: [RouteRuleModel]) -> String {
-        let used = Set(rules.map(\.name))
-        var n = rules.compactMap { r -> Int? in
-            guard r.name.hasPrefix("rule_") else { return nil }
-            return Int(r.name.dropFirst(5))
-        }.max() ?? 0
-        repeat { n += 1 } while used.contains("rule_\(n)")
-        return "rule_\(n)"
+        RuleCopyName.next(rules.map(\.name))
     }
 
     static func actionTitle(_ action: String) -> String {
@@ -588,7 +424,10 @@ struct RouteRuleEditor: View {
     @State var rule: RouteRuleModel
     var isNew = false
     let save: (RouteRuleModel) -> Void
+    /// Called after `save`: the rule as it is here gets a copy.
+    var duplicate: ((RouteRuleModel) -> Void)?
     var delete: ((RouteRuleModel) -> Void)?
+    @State private var copying = false
     @State private var original: RouteRuleModel?
     @State private var advanced = false
     /// The ranges field as typed: a range is only one once its colon is in ("1", "10", "100" on the way to
@@ -671,6 +510,7 @@ struct RouteRuleEditor: View {
             }.mobileRow()
             if !isNew, delete != nil {
                 Section {
+                    if duplicate != nil { Button("Дублировать правило") { trySave(copy: true) } }
                     Button("Удалить правило", role: .destructive) { delete?(rule); dismiss() }
                 }.mobileRow()
             }
@@ -702,7 +542,8 @@ struct RouteRuleEditor: View {
         }
     }
 
-    private func trySave() {
+    private func trySave(copy: Bool = false) {
+        copying = copy
         rule.name = rule.name.trimmingCharacters(in: .whitespaces)
         for key in [\RouteRuleModel.domain, \.domainSuffix, \.domainKeyword, \.domainRegex, \.ipCIDR, \.ruleSet, \.port] {
             rule[keyPath: key] = rule[keyPath: key].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -712,6 +553,7 @@ struct RouteRuleEditor: View {
 
     private func finish() {
         save(rule)
+        if copying { duplicate?(rule) }
         dismiss()
     }
 
@@ -921,6 +763,7 @@ struct RouteTesterView: View {
     @State private var port = "443"
     @State private var network = "tcp"
     @State private var proto = "tls"
+    @State private var ipVersion = 0
     @State private var verdict: Verdict?
     @State private var error: String?
     @State private var busy = false
@@ -946,6 +789,7 @@ struct RouteTesterView: View {
                 TextField("Домен или IP", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 TextField("Порт", text: $port).keyboardType(.numberPad)
                 ChoiceRow("Сеть", selection: $network, options: [(Text(verbatim: "TCP"), "tcp"), (Text(verbatim: "UDP"), "udp")])
+                ChoiceRow("Версия IP", selection: $ipVersion, options: [(Text("Любая"), 0), (Text(verbatim: "IPv4"), 4), (Text(verbatim: "IPv6"), 6)])
                 ChoiceRow("Протокол", selection: $proto, options: [(Text("Не определён"), "")] +
                     ["tls", "http", "quic", "dns", "stun", "bittorrent"].map { (Text(verbatim: $0.uppercased()), $0) })
                 Button(busy ? "Проверяю…" : "Проверить") { Task { await run() } }.disabled(host.isEmpty || busy || store.selected == nil)
@@ -967,7 +811,8 @@ struct RouteTesterView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("#\(step.index + 1) \(step.rule)").font(.system(.caption, design: .monospaced))
                                 if let note = step.note, !note.isEmpty {
-                                    Text(note.contains("not judged") ? String(localized: "удалённый список: офлайн не проверяется") : note)
+                                    Text(note.contains("rule-set") ? String(localized: "удалённый список: офлайн не проверяется")
+                                        : note.contains("not judged") ? String(localized: "зависит от приложения, устройства или сети: здесь не проверяется") : note)
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -998,15 +843,23 @@ struct RouteTesterView: View {
         busy = true
         defer { busy = false }
         error = nil
+        verdict = nil
+        let typed = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]").union(.whitespaces))
+        var v4 = in_addr(), v6 = in6_addr()
+        let family = inet_pton(AF_INET, typed, &v4) == 1 ? 4 : inet_pton(AF_INET6, typed, &v6) == 1 ? 6 : 0
+        if ipVersion != 0, family != 0, family != ipVersion {
+            error = String(localized: "«\(typed)» – не IPv\(ipVersion)-адрес.")
+            return
+        }
         var err: NSError?
         let settings = VPNController.routedSettings(store.settings.json, profile: profile)
         let config = RliosBuildConfigJSON(profile.json, settings, &err)
         if let err { error = err.localizedDescription; return }
         routeNames = ((try? JSONSerialization.jsonObject(with: Data(config.utf8))) as? [String: Any])?["route_names"] as? [String] ?? []
-        let host = host, port = Int(port) ?? 443, network = network, proto = proto
+        let host = host, port = Int(port) ?? 443, network = network, proto = proto, ipVersion = ipVersion
         let result: Result<String, Error> = await Task.detached {
             var e: NSError?
-            let out = RliosRouteTest(config, host, port, network, proto, &e)
+            let out = RliosRouteTest(config, host, port, network, proto, ipVersion, &e)
             if let e { return .failure(e) }
             return .success(out)
         }.value

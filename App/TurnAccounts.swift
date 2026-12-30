@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// The services whose calls hand out a TURN relay. A relay has one form whatever service it comes from, so every
-/// transport that goes through TURN (TurnChoice.types) runs on any of them; the user names the service, or pastes a
-/// link of it, only when adding an account.
-enum TurnService: String, CaseIterable, Identifiable {
+/// transport that goes through TURN (TurnChoice.types) runs on any of them.
+enum TurnService: String, Identifiable {
     case teams, first, second
 
     var id: String { rawValue }
@@ -31,43 +30,11 @@ enum TurnService: String, CaseIterable, Identifiable {
         case .second: return "person.2.circle"
         }
     }
-
-    /// What people call the service.
-    private var names: [String] {
-        switch self {
-        case .teams: return ["vk teams", "teams", "вк тимс", "тимс", "myteam"]
-        case .first: return ["vk", "vkontakte", "вк", "вконтакте"]
-        case .second: return ["max", "макс", "oneme"]
-        }
-    }
-
-    private var hosts: [String] {
-        switch self {
-        case .teams: return ["myteam.mail.ru", "teams.vk.com", "teams.vk.ru"]
-        case .first: return ["vk.com", "vk.ru", "vk.me", "vkontakte.ru"]
-        case .second: return ["max.ru", "oneme.ru"]
-        }
-    }
-
-    /// The services a typed name or a pasted link means.
-    static func matching(_ text: String) -> [TurnService] {
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return [] }
-        if query.contains("/") || query.contains("."), let host = Self.host(query) {
-            // Teams' own hosts are parts of the first service's: the more exact one wins.
-            return allCases.first { service in service.hosts.contains { host == $0 || host.hasSuffix("." + $0) } }.map { [$0] } ?? []
-        }
-        return allCases.filter { service in service.names.contains { $0.hasPrefix(query) } }
-    }
-
-    private static func host(_ text: String) -> String? {
-        URLComponents(string: text.contains("://") ? text : "https://" + text)?.host
-    }
 }
 
 /// Where a server takes its TURN from: what its profile says, Teams' guest calls, or an account of the lab. Kept
-/// by the server's link, so a subscription's update leaves it, and apart from the server, so neither a link nor a
-/// QR code carries it.
+/// by the server's id, which a subscription's update keeps, and apart from the server, so neither a link nor a
+/// QR code carries it and two copies of one server have a choice each.
 enum TurnChoice: Hashable {
     case profile, teams, first(Int), second(Int)
 
@@ -104,17 +71,57 @@ enum TurnChoice: Hashable {
         MAXAccountChoice.set(second, for: profile)
     }
 
+    /// The choices of the servers there are, each by its server's id (ChoiceKeys).
+    static func settle(_ profiles: [StoredProfile]) {
+        let servers = profiles.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        VKAccountChoice.change { ChoiceKeys.byServer($0, servers: servers) }
+        MAXAccountChoice.change { ChoiceKeys.byServer($0, servers: servers) }
+    }
+
+    /// A restored backup brings the same servers under new ids.
+    static func replace(_ old: [StoredProfile], with new: [StoredProfile]) {
+        let was = old.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        let now = new.map { ChoiceKeys.Server(id: $0.id.uuidString, link: $0.link) }
+        VKAccountChoice.change { ChoiceKeys.replaced($0, old: was, new: now) }
+        MAXAccountChoice.change { ChoiceKeys.replaced($0, old: was, new: now) }
+    }
+
     /// What the server will really run on. A profile that names no source of its own runs on Teams; one that
-    /// asks for an account takes the first added one, and Teams while there is none.
+    /// asks for an account takes the first added one, and Teams while there has never been one: the servers of a
+    /// removed account keep its slot (TurnAccounts.remove) and say so.
     @MainActor
     static func effective(_ profile: StoredProfile) -> TurnChoice {
         let choice = of(profile)
         guard choice == .profile, !profile.isGroup else { return choice }
         switch own(profile) {
         case "teams": return .teams
-        case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? .teams
-        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? .teams
+        case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? removed("vk").map { TurnChoice.first($0) } ?? .teams
+        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? removed("max").map { TurnChoice.second($0) } ?? .teams
         default: return .profile
+        }
+    }
+
+    private static let removedKey = "turn-accounts-removed"
+
+    /// The slot of the last account of a service that was here and is not: a server added later that asks for the
+    /// service says so too, instead of running on Teams.
+    static func removed(_ account: String) -> Int? {
+        UserDefaults.standard.dictionary(forKey: removedKey)?[account] as? Int
+    }
+
+    static func setRemoved(_ account: String, slot: Int) {
+        var all = UserDefaults.standard.dictionary(forKey: removedKey) ?? [:]
+        all[account] = slot
+        UserDefaults.standard.set(all, forKey: removedKey)
+    }
+
+    /// The account chosen for a server is not on this device any more.
+    @MainActor
+    var isGone: Bool {
+        switch self {
+        case .profile, .teams: return false
+        case .first(let slot): return VKAccountStore.slot(slot).session == nil
+        case .second(let slot): return MAXAccountStore.shared.bindings[slot] == nil
         }
     }
 
@@ -124,218 +131,194 @@ enum TurnChoice: Hashable {
     }
 }
 
-/// «TURN аккаунт» in a server's settings: what it runs on, and the one place accounts are added.
+/// «Источник TURN» in a server's settings: the row opens the choice, its arrow the buttons that bind an account. This is
+/// the one place accounts are added; a new one is not chosen by itself.
 struct TurnAccountSection: View {
+    @Environment(\.palette) private var palette
     let profile: StoredProfile
-    @ObservedObject private var inbox = AccountImportInbox.shared
+    @ObservedObject private var events = AccountEvents.shared
     @ObservedObject private var second = MAXAccountStore.shared
     @State private var tick = 0
-    @State private var adding = false
+    @State private var choosing = false
+    @State private var unfolded = false
+    @State private var warning = false
+    @AppStorage("max-risk-accepted") private var riskAccepted = false
     @State private var signingIn: TurnSignIn?
     @State private var removing: TurnChoice?
+    @State private var bound: TurnChoice?
 
     var body: some View {
         Section {
-            if profile.isGroup || !["teams", "vk", "max"].contains(TurnChoice.own(profile) ?? "") {
-                row(.profile, title: String(localized: "Как в профиле"), detail: String(localized: "Ссылки на звонки или аккаунт сервера"))
+            source
+            if let bound, bound != chosen {
+                Text("Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».").font(.footnote).foregroundStyle(.secondary)
             }
-            row(.teams, title: TurnService.teams.title, detail: String(localized: "Без аккаунта, по умолчанию"))
-            ForEach(VKAccountStore.linked, id: \.slot) { store in
-                row(.first(store.slot), title: store.title, detail: store.status, failed: store.expired)
+            if unfolded {
+                if let signedIn { button(String(localized: "Войти заново"), symbol: "arrow.clockwise") { signingIn = signedIn } }
+                button(String(localized: "Привязать аккаунт VK"), detail: TurnService.first.detail, symbol: TurnService.first.symbol) { ask(.first) }
+                button(String(localized: "Привязать аккаунт MAX"), detail: TurnService.second.detail, symbol: TurnService.second.symbol) { ask(.second) }
             }
-            ForEach(second.linkedSlots, id: \.self) { slot in
-                row(.second(slot), title: second.title(slot), detail: second.detail(slot))
-            }
-            // The windows hang on this row alone: on the section they would hang on every row of it.
-            Button { adding = true } label: { Label("Добавить TURN аккаунт", systemImage: "plus") }
-                .sheet(isPresented: $adding) {
-                    AddTurnAccountView { choose($0) }.mobileThemed()
-                }
-                .sheet(item: $signingIn) { signIn in
-                    TurnSignInView(signIn: signIn) { choose($0) }.mobileThemed()
-                }
-                .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                                    titleVisibility: .visible) {
-                    Button("Удалить", role: .destructive) {
-                        if let removing { TurnAccounts.remove(removing) }
-                        tick += 1
-                    }
-                    Button("Отмена", role: .cancel) {}
-                } message: { Text("Он удалится с этого устройства для всех серверов.") }
-        } header: {
-            Text("TURN аккаунт")
         } footer: {
-            Text("Через какой сервис идёт этот сервер. Выбор действует сразу и со следующего подключения. Добавленный аккаунт доступен всем серверам и остаётся в лаборатории аккаунтов, даже если удалить сервер. Удерживайте аккаунт, чтобы войти заново или удалить его.")
+            Text("Через какой сервис идёт этот сервер. Выбор действует сразу и со следующего подключения. Привязка аккаунта источник не меняет. Привязанный аккаунт доступен всем серверам и остаётся в лаборатории аккаунтов, даже если удалить сервер.")
         }
         .mobileRow()
     }
 
-    /// Read anew after every choice (tick) and every change of the accounts (inbox).
+    private var source: some View {
+        HStack(spacing: 4) {
+            Button { choosing = true } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Источник TURN").font(.geologica(16)).foregroundStyle(palette.text)
+                    Text(verbatim: state.text).font(.geologica(14)).foregroundStyle(state.failed ? Color.red : palette.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .contextMenu {
+                if let signedIn {
+                    Button { signingIn = signedIn } label: { Label("Войти заново", systemImage: "arrow.clockwise") }
+                    if !chosen.isGone {
+                        Button(role: .destructive) { removing = chosen } label: { Label("Удалить", systemImage: "trash") }
+                    }
+                }
+            }
+            .sheet(isPresented: $choosing) { TurnChoiceSheet(profile: profile) { tick += 1 }.mobileThemed() }
+            Button { withAnimation(.easeInOut(duration: 0.2)) { unfolded.toggle() } } label: {
+                Image(systemName: "chevron.down").font(.system(size: 14, weight: .medium)).foregroundStyle(palette.muted)
+                    .rotationEffect(.degrees(unfolded ? 180 : 0))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Привязать аккаунт")
+            .accessibilityValue(unfolded ? Text("Развёрнуто") : Text("Свёрнуто"))
+            .sheet(item: $signingIn) { signIn in
+                TurnSignInView(signIn: signIn) { bound = $0; tick += 1 }.mobileThemed()
+            }
+        }
+        // Each of the two takes its own taps, not the whole row's.
+        .buttonStyle(.plain)
+        .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                if let removing { TurnAccounts.remove(removing) }
+                tick += 1
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Он удалится с этого устройства для всех серверов.") }
+        .alert("Риск блокировки аккаунта", isPresented: $warning) {
+            Button("Продолжить", role: .destructive) {
+                riskAccepted = true
+                // The window opens once the warning has gone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { signIn(to: .second) }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Туннель создаёт звонок в вашей группе неофициальными методами веб-клиента. Это нарушает правила сервиса и может привести к ограничению аккаунта. Используйте второстепенный.")
+        }
+    }
+
+    private func button(_ title: String, detail: String? = nil, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                    if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
+                }
+            } icon: { Image(systemName: symbol) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 12)
+    }
+
+    /// Read anew after every choice (tick) and every change of the accounts (events).
     private var chosen: TurnChoice {
         _ = tick
         return TurnChoice.effective(profile)
     }
 
-    private func choose(_ choice: TurnChoice) {
-        TurnChoice.set(choice, for: profile)
-        tick += 1
+    /// What the server runs on, in words.
+    private var state: (text: String, failed: Bool) {
+        let gone = String(localized: "аккаунт отвязан: привяжите снова или выберите VK Teams")
+        switch chosen {
+        case .profile: return (String(localized: "Как в профиле: ссылки на звонки или аккаунт сервера"), false)
+        case .teams: return (TurnService.teams.title, false)
+        case .first(let slot):
+            let store = VKAccountStore.slot(slot)
+            return chosen.isGone ? (TurnService.first.title + ": " + gone, true) : (store.title + "\n" + store.status, store.expired)
+        case .second(let slot):
+            return chosen.isGone ? (TurnService.second.title + ": " + gone, true) : (second.title(slot) + "\n" + second.detail(slot), false)
+        }
     }
 
-    @ViewBuilder
-    private func row(_ choice: TurnChoice, title: String, detail: String, failed: Bool = false) -> some View {
-        let button = Button { choose(choice) } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title)
-                    Text(verbatim: detail).font(.footnote).foregroundStyle(failed ? Color.red : Color.secondary)
-                }
-                Spacer(minLength: 8)
-                ChoiceMark(chosen == choice)
-            }
-            .contentShape(Rectangle())
+    /// The sign-in of the server's own account again, into its slot: the other servers that ran on it work again, too.
+    private var signedIn: TurnSignIn? {
+        switch chosen {
+        case .profile, .teams: return nil
+        case .first(let slot): return TurnSignIn(service: .first, slot: slot)
+        case .second(let slot): return TurnSignIn(service: .second, slot: slot)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(chosen == choice ? .isSelected : [])
-        switch choice {
-        case .profile, .teams: button
-        case .first(let slot):
-            button.contextMenu {
-                Button { signingIn = TurnSignIn(service: .first, slot: slot) } label: { Label("Войти заново", systemImage: "arrow.clockwise") }
-                Button(role: .destructive) { removing = choice } label: { Label("Удалить", systemImage: "trash") }
-            }
-        case .second(let slot):
-            button.contextMenu {
-                Button { signingIn = TurnSignIn(service: .second, slot: slot) } label: { Label("Войти заново", systemImage: "arrow.clockwise") }
-                Button(role: .destructive) { removing = choice } label: { Label("Удалить", systemImage: "trash") }
-            }
-        }
+    }
+
+    private func ask(_ service: TurnService) {
+        if service == .second, !riskAccepted { warning = true } else { signIn(to: service) }
+    }
+
+    private func signIn(to service: TurnService) {
+        // Into the slot of this server's removed account, if it had one.
+        signingIn = chosen.isGone && signedIn?.service == service ? signedIn : TurnSignIn(service: service, slot: nil)
     }
 }
 
 @MainActor
 enum TurnAccounts {
+    /// Saves an account so that no server changes its source for it: those that ran on Teams only because the service had
+    /// no account yet stay on Teams.
+    static func binding<Slot>(_ account: String, save: () throws -> Slot) throws -> Slot {
+        let onTeams = following(account).filter { TurnChoice.effective($0) == .teams }
+        let slot = try save()
+        VKAccountChoice.keep(0, for: onTeams)
+        return slot
+    }
+
     static func remove(_ choice: TurnChoice) {
         switch choice {
         case .profile, .teams: break
-        case .first(let slot): AccountImportInbox.shared.removed(VKAccountStore.slot(slot).unlink())
-        case .second(let slot): AccountImportInbox.shared.removed(MAXAccountStore.shared.unlink(slot: slot))
+        case .first(let slot):
+            let done = VKAccountStore.slot(slot).unlink()
+            if done, VKAccountStore.linked.isEmpty {
+                VKAccountChoice.keep(slot, for: following("vk"))
+                TurnChoice.setRemoved("vk", slot: slot)
+            }
+            AccountEvents.shared.removed(done)
+        case .second(let slot):
+            let done = MAXAccountStore.shared.unlink(slot: slot)
+            if done, MAXAccountStore.shared.linkedSlots.isEmpty {
+                MAXAccountChoice.keep(slot, for: following("max"))
+                TurnChoice.setRemoved("max", slot: slot)
+            }
+            AccountEvents.shared.removed(done)
+        }
+    }
+
+    /// The servers that ran on the first account of a service without having chosen it. The last one is gone: they
+    /// keep its slot, or they would go on over Teams without a word.
+    private static func following(_ account: String) -> [StoredProfile] {
+        ProfileStore.shared.db.profiles.filter {
+            !$0.isGroup && TurnChoice.types.contains($0.type) && TurnChoice.of($0) == .profile && TurnChoice.own($0) == account
         }
     }
 }
 
-/// A sign-in window to open: the service, and the slot whose account signs in again.
+/// A sign-in window to open: the service, and the slot whose account signs in again (nil: a new one).
 struct TurnSignIn: Identifiable, Hashable {
     let service: TurnService
     var slot: Int?
     var id: String { service.rawValue + "\(slot ?? 0)" }
 }
 
-/// «Добавить TURN аккаунт»: the service appears as its name or link is typed.
-struct AddTurnAccountView: View {
-    let done: (TurnChoice) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var inbox = AccountImportInbox.shared
-    @State private var query = ""
-    @State private var signIn: TurnSignIn?
-    @State private var warning = false
-    @State private var importing = false
-    @State private var scanning = false
-    @State private var before: Int?
-    @FocusState private var typing: Bool
-    @AppStorage("max-risk-accepted") private var riskAccepted = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Название сервиса или ссылка", text: $query)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .focused($typing)
-                        .onSubmit { if let only = found.first, found.count == 1 { open(only) } }
-                    ForEach(found) { service in
-                        Button { open(service) } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: service.title)
-                                    Text(verbatim: service.detail).font(.footnote).foregroundStyle(.secondary)
-                                }
-                            } icon: { Image(systemName: service.symbol) }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if found.isEmpty, query.trimmingCharacters(in: .whitespaces).count > 1 {
-                        Text("Такой сервис пока не поддерживается").foregroundStyle(.secondary)
-                    }
-                } footer: {
-                    Text("Начните вводить название или вставьте ссылку сервиса: поддерживаемый появится в списке.")
-                }.mobileRow()
-                Section {
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let text = strings.first else { return }
-                        Task { @MainActor in inbox.offer(text, fromClipboard: true) }
-                    }
-                    Button { scanning = true } label: { Label("Сканировать QR", systemImage: "qrcode.viewfinder") }
-                    Button { importing = true } label: { Label("Импорт из файла", systemImage: "square.and.arrow.down") }
-                } header: {
-                    Text("Готовый профиль аккаунтов")
-                }.mobileRow()
-            }
-            .mobileForm()
-            .navigationTitle("Добавить TURN аккаунт")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
-            .navigationDestination(isPresented: Binding(get: { signIn != nil }, set: { if !$0 { signIn = nil } })) {
-                if let signIn {
-                    TurnSignInPage(signIn: signIn) { choice in finish(choice) }
-                }
-            }
-            .alert("Риск блокировки аккаунта", isPresented: $warning) {
-                Button("Продолжить", role: .destructive) { riskAccepted = true; signIn = TurnSignIn(service: .second) }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Туннель создаёт звонок в вашей группе неофициальными методами веб-клиента. Это нарушает правила сервиса и может привести к ограничению аккаунта. Используйте второстепенный.")
-            }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.rawlineAccounts, .json, .plainText, .data]) { picked in
-                guard case .success(let url) = picked else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                do { inbox.offer(try TransferFile.text(url, limit: 1 << 20), delay: 0.4) }
-                catch { inbox.tell(error.localizedDescription, delay: 0.4) }
-            }
-            .sheet(isPresented: $scanning) {
-                QRScannerView { code in
-                    scanning = false
-                    // After the camera's sheet is gone, so the question has a screen to show on.
-                    inbox.offer(code, delay: 0.6)
-                }
-            }
-            .onAppear {
-                if before == nil { before = inbox.revision; typing = true }
-            }
-            // An imported account shows in the server's list behind this window.
-            .onReceive(inbox.$revision) { revision in if let before, revision != before { dismiss() } }
-        }
-    }
-
-    private var found: [TurnService] { TurnService.matching(query) }
-
-    private func open(_ service: TurnService) {
-        typing = false
-        switch service {
-        case .teams: finish(.teams)
-        case .first: signIn = TurnSignIn(service: .first)
-        case .second: if riskAccepted { signIn = TurnSignIn(service: .second) } else { warning = true }
-        }
-    }
-
-    private func finish(_ choice: TurnChoice) {
-        done(choice)
-        dismiss()
-    }
-}
-
-/// Signing in again from the server's list: the same page in a window of its own.
+/// Signing in from the server's list, for the first time or again: a window of its own.
 struct TurnSignInView: View {
     let signIn: TurnSignIn
     let done: (TurnChoice) -> Void
@@ -401,8 +384,9 @@ struct TurnSignInPage: View {
             return false
         }
         do {
-            let slot = try VKAccountStore.save(account, replacing: signIn.slot)
-            AccountImportInbox.shared.changed()
+            for slot in VKAccountStore.available { try VKAccountStore.slot(slot).reload() }
+            let slot = try TurnAccounts.binding("vk") { try VKAccountStore.save(account, replacing: signIn.slot) }
+            AccountEvents.shared.changed()
             done(.first(slot))
             return true
         } catch {
@@ -418,8 +402,8 @@ struct TurnSignInPage: View {
             let store = MAXAccountStore.shared
             try store.reload()
             guard let slot = signIn.slot ?? store.freeSlot else { throw VKError(String(localized: "Нет свободного места: удалите один из девяти аккаунтов")) }
-            try store.save(binding, slot: slot)
-            AccountImportInbox.shared.changed()
+            try TurnAccounts.binding("max") { try store.save(binding, slot: slot) }
+            AccountEvents.shared.changed()
             done(.second(slot))
         } catch { self.error = error.localizedDescription }
     }
@@ -429,10 +413,11 @@ struct TurnSignInPage: View {
 /// server's settings.
 struct TurnChoiceSheet: View {
     let profile: StoredProfile
+    var changed: () -> Void = {}
 
     var body: some View {
-        ChoiceSheet(title: Text("TURN аккаунт"), options: options.map { (Text(verbatim: $0.0), $0.1) },
-                    chosen: TurnChoice.effective(profile)) { TurnChoice.set($0, for: profile) }
+        ChoiceSheet(title: Text("Источник TURN"), options: options.map { (Text(verbatim: $0.0), $0.1) },
+                    chosen: TurnChoice.effective(profile)) { TurnChoice.set($0, for: profile); changed() }
     }
 
     private var options: [(String, TurnChoice)] {
@@ -443,6 +428,11 @@ struct TurnChoiceSheet: View {
         list.append((TurnService.teams.title, .teams))
         list += VKAccountStore.linked.map { ($0.title, .first($0.slot)) }
         list += MAXAccountStore.shared.linkedSlots.map { (MAXAccountStore.shared.title($0), .second($0)) }
+        let chosen = TurnChoice.effective(profile)
+        if chosen.isGone {
+            let service: TurnService = { if case .second = chosen { return .second } else { return .first } }()
+            list.append((String(localized: "\(service.title): аккаунт отвязан"), chosen))
+        }
         return list
     }
 }

@@ -349,9 +349,14 @@ func parseOpenFlux(link string) (Profile, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Profile{}, errors.New("openflux link is not JSON")
 	}
-	name = firstNonEmpty(name, str(cfg["name"]))
-	delete(cfg, "name")
-	delete(cfg, "type")
+	return openFluxProfile(cfg, firstNonEmpty(name, str(cfg["name"])))
+}
+
+// openFluxProfile from what the link holds, which is also how Rawline stores it.
+func openFluxProfile(cfg map[string]any, name string) (Profile, error) {
+	for _, k := range []string{"name", "tag", "type"} {
+		delete(cfg, k)
+	}
 	if str(cfg["context"]) == "http://openflux" {
 		delete(cfg, "context")
 	}

@@ -6,7 +6,9 @@ import WidgetKit
 /// Owns the NETunnelProviderManager of the packet tunnel extension.
 @MainActor
 final class VPNController: ObservableObject {
-    @Published private(set) var status: NEVPNStatus = .invalid
+    @Published private(set) var status: NEVPNStatus = .invalid { didSet { Self.tunnelUp = status == .connected } }
+    /// The tunnel is there to test servers through.
+    @MainActor private(set) static var tunnelUp = false
     @Published var lastError: String?
     /// When the tunnel came up, for the home screen's timer.
     @Published private(set) var connectedDate: Date?
@@ -371,7 +373,13 @@ final class VPNController: ObservableObject {
         // (RawlineMobile's AccountLab.turnAccount).
         switch TurnChoice.of(profile) {
         case .profile:
-            // A profile that only asks for an account runs on guest calls until one is added.
+            // A profile that only asks for an account runs on guest calls until one is added. A Keychain that does not
+            // answer yet is not the same as no account.
+            switch TurnChoice.own(profile) {
+            case "vk": for slot in VKAccountStore.available { try VKAccountStore.slot(slot).reload() }
+            case "max": try MAXAccountStore.shared.reload()
+            default: break
+            }
             if TurnChoice.effective(profile) == .teams { json = try settingAccount(json, "teams") }
         case .teams: json = try settingAccount(json, "teams")
         case .first: json = try settingAccount(json, "vk")
@@ -387,11 +395,23 @@ final class VPNController: ObservableObject {
 
     /// The servers as a test takes them: each on the account chosen for it, as when it connects. One whose account is
     /// gone or refused says so instead of being measured on something else.
-    static func testJSON(_ profiles: [StoredProfile]) async -> [String] {
+    /// Those the running tunnel is connected to are tested through it (ProfileStore.throughTunnel); `ping`: only the delay.
+    static func testJSON(_ profiles: [StoredProfile], ping: Bool = false) async -> [String] {
         let subscriptions = await MainActor.run { ProfileStore.shared.db.subscriptions }
         var out: [String] = []
-        for profile in profiles {
+        for var profile in profiles {
             let resolveDict = SubscriptionAccessPolicy.subscription(for: profile, in: subscriptions)?.serverAddressResolveDict
+            if let held = ProfileStore.throughTunnel(profile, ping: ping) {
+                guard held != RliosBusy else {
+                    let fields = (try? JSONSerialization.jsonObject(with: Data(profile.json.utf8))) as? [String: Any] ?? [:]
+                    let answer = refused(fields, String(localized: "занят туннелем"))
+                    out.append((try? JSONSerialization.data(withJSONObject: answer)).map { String(decoding: $0, as: UTF8.self) } ?? profile.json)
+                    continue
+                }
+                profile.json = held
+                // Through the tunnel no relay is asked for, so no account either.
+                if ProfileFormFields.object(held)?["type"] as? String == "socks" { out.append(held); continue }
+            }
             if !TurnChoice.takes(profile) && resolveDict == nil {
                 out.append(profile.json)
                 continue

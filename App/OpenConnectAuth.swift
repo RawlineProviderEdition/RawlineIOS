@@ -50,7 +50,15 @@ struct OpenConnectChallenge: Decodable, Identifiable {
 struct OpenConnectAuthView: View {
     let challenge: OpenConnectChallenge
     let done: ([String: String], Bool) -> Void
-    @State private var values: [String: String] = [:]
+    @State private var values: [String: String]
+
+    init(challenge: OpenConnectChallenge, done: @escaping ([String: String], Bool) -> Void) {
+        self.challenge = challenge
+        self.done = done
+        var values: [String: String] = [:]
+        for field in challenge.challenge.form?.fields ?? [] { values[field.key] = field.value ?? field.options?.first?.value ?? "" }
+        _values = State(initialValue: values)
+    }
 
     private var fields: [OpenConnectChallenge.Field] {
         (challenge.challenge.form?.fields ?? []).filter { ($0.kind ?? "") != "hidden" }
@@ -84,11 +92,6 @@ struct OpenConnectAuthView: View {
                 if challenge.challenge.browser == nil, challenge.challenge.form != nil {
                     ToolbarItem(placement: .confirmationAction) { Button("Войти") { done(submission(), false) } }
                 }
-            }
-        }
-        .onAppear {
-            for field in challenge.challenge.form?.fields ?? [] {
-                values[field.key] = field.value ?? field.options?.first?.value ?? ""
             }
         }
         .interactiveDismissDisabled()

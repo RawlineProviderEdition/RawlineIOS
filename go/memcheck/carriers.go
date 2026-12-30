@@ -4,67 +4,47 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"RawlineCore/carriers/cottendns/cmd/rawline-cottendns"
 	cottenserver "RawlineCore/carriers/cottendns/server"
+	"RawlineCore/carriers/qwdtt"
 	soarlib "RawlineCore/carriers/soar"
-	"RawlineCore/carriers/soar/cmd/rawline-soar"
-	"RawlineCore/carriers/sstp"
 	"RawlineCore/rlios"
 
 	"github.com/sagernet/sing-box/transport/masterdns/masterdnstest"
 	N "github.com/sagernet/sing/common/network"
 )
 
-// The native transports whose server can be had here. The extension runs them the same way (carrier_program_core.go):
-// in its own process, behind a SOCKS bridge.
-var programs = map[string]func([]string, io.Reader, io.Writer) error{"sstp": sstp.Run, "soar": soar.Run, "cottendns": cottendns.Run}
+// transportSaid is what the native transport has printed: it came up, and what follows may still tell why nothing comes.
+var transportSaid = &lastLines{}
 
-func init() {
-	for kind := range programs {
-		rlios.RegisterCarrier(kind, func() rlios.Carrier { return nil }) // BuildConfig asks only whether it is linked
-	}
-}
-
+// startCarrier runs a native transport as the extension does: in its own process, behind a SOCKS bridge.
 func startCarrier(spec rlios.CarrierSpec) error {
-	cfg := spec.PrivateConfig()
-	if cfg["system_resolvers"] != nil {
-		cfg["system_resolvers"] = cfg["resolvers"] // nothing of this leaves the computer
+	if spec.Config["system_resolvers"] != nil {
+		spec.Config["system_resolvers"] = spec.Config["resolvers"] // nothing of this leaves the computer
 	}
-	file := filepath.Join(os.TempDir(), fmt.Sprintf("memcheck-%s-%d.json", spec.Kind, os.Getpid()))
-	if err := os.WriteFile(file, must(json.Marshal(cfg)), 0o600); err != nil {
+	carrier, err := rlios.NewCarrier(spec.Kind)
+	if err != nil {
 		return err
 	}
-	var out io.Writer = io.Discard
-	if os.Getenv("LOG") != "" {
-		out = os.Stderr
+	said := &lastLines{}
+	qwdtt.MemcheckOutput, transportSaid = said, said
+	if err := carrier.Start(context.Background(), spec, func(line string) { fmt.Fprintln(said, line) }); err != nil {
+		return fmt.Errorf("%s ended: %v\n%s", spec.Kind, err, said)
 	}
-	stdin, _ := io.Pipe()
-	ended := make(chan error, 1)
-	go func() {
-		ended <- programs[spec.Kind]([]string{"--rawline-config", file}, stdin, out)
-	}()
-	defer os.Remove(file)
-	for range 150 {
-		select {
-		case err := <-ended:
-			return fmt.Errorf("%s ended: %v", spec.Kind, err)
-		case <-time.After(100 * time.Millisecond):
-		}
+	for range 450 {
+		time.Sleep(100 * time.Millisecond)
 		if c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", spec.SOCKSPort)); err == nil {
 			c.Close()
 			return nil
 		}
 	}
-	return fmt.Errorf("%s did not come up", spec.Kind)
+	return fmt.Errorf("%s did not come up:\n%s", spec.Kind, said)
 }
 
 var soarKey = ed25519.NewKeyFromSeed([]byte("rawline memcheck, not a secret 1"))

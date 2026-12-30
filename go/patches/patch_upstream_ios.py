@@ -67,9 +67,14 @@ def app_captcha(stage: Path, client: Path):
 def mrtt_hook(stage: Path, client: Path):
     """Rawline's own MRTT launch (-config, in-process IPv4 stack behind loopback SOCKS5, bound account TURN):
     script/prepare_mrtt.py of the Rawline commit RawlineMobile's scripts/build_mrtt.sh pins, whose checkout
-    RLIOS_MRTT_RAWLINE names."""
+    RLIOS_RAWLINE_QWDTT names. Before it, MRTT's own work on its memory (its commits f0c4f37 and 8c5323f, after 2.7):
+    goes away with the first release that has it."""
     import os
-    rawline = Path(os.environ["RLIOS_MRTT_RAWLINE"])
+    patch = Path(__file__).resolve().parent / "mrtt" / "less_memory.patch"
+    subprocess.run(["git", "apply", "-p2", str(patch)], cwd=stage, check=True)
+    if not (stage / "relay_link.go").exists():
+        raise ValueError("git passed over less_memory.patch")
+    rawline = Path(os.environ["RLIOS_RAWLINE_QWDTT"])
     subprocess.run([sys.executable, str(rawline / "script" / "prepare_mrtt.py"), str(stage)], check=True)
     mrtt_mdtt_in_process(stage)
 
@@ -84,6 +89,15 @@ def wdttplus_hook(stage: Path, client: Path):
     spec.loader.exec_module(module)
     module.prepare("wdttplus", stage)
     shutil.copyfile(vendored / "netstack_tuning.go", stage / "netstack_tuning.go")
+    # Packets of many relays go to the stack in order, as Rawline's script/tune_wdttplus_netstack.py has it.
+    import os
+    for name in ("reorder.go", "reorder_tun.go"):
+        shutil.copyfile(Path(os.environ["RLIOS_RAWLINE_QWDTT"]) / "qwdtt" / name, stage / name)
+    socks = stage / "socks_wg.go"
+    text = socks.read_text(encoding="utf-8")
+    tuned = "\ttuneNetstack(tunnelNetwork)\n"
+    assert text.count(tuned) == 1, "WDTT Plus netstack changed"
+    socks.write_text(text.replace(tuned, tuned + "\ttunDevice = newReorderTUN(tunDevice)\n"), encoding="utf-8", newline="\n")
     # Rawline desktop's account patch: TURN of a bound VK/MAX account from the loopback helper (qwdtt.ServeAccountTURN),
     # as WdttPlus.privateConfig's turn_account asks for (RawlineMobile's TurnAccountHelper).
     account = Path(__file__).resolve().parents[2] / "third_party" / "rawline-desktop" / "prepare_wdttplus_account.py"

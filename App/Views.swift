@@ -9,8 +9,10 @@ struct LogView: View {
     @EnvironmentObject private var store: ProfileStore
     @EnvironmentObject private var vpn: VPNController
     @Environment(\.palette) private var palette
-    @State private var lines: [LogTail.Line] = []
-    @State private var loaded = false
+    /// What was read last is there at once; the fresh tail follows.
+    private static var last: [LogTail.Line] = []
+    @State private var lines = LogView.last
+    @State private var loaded = !LogView.last.isEmpty
     @State private var sharing: ShareTarget?
     @State private var saving: LogDocument?
     @State private var searching = false
@@ -64,6 +66,7 @@ struct LogView: View {
                 .onChange(of: lines.last?.text) { _ in
                     if atBottom { proxy.scrollTo("end", anchor: .bottom) }
                 }
+                .onAppear { if loaded { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: loaded) { _ in proxy.scrollTo("end", anchor: .bottom) }
             }
         }
@@ -189,6 +192,7 @@ struct LogView: View {
         lastSize = size
         let read = await Task.detached(priority: .userInitiated) { LogTail.read(url, bytes: 50 * 1024) }.value
         lines = read
+        Self.last = read
         loaded = true
     }
 
@@ -297,20 +301,72 @@ struct EditorTarget: Identifiable {
 /// transport); the tick applies, the menu edits as JSON or deletes, and leaving with unsaved edits asks
 /// first. A profile with no screen of its own (a full config, an unknown type) is edited as JSON.
 struct ProfileEditorView: View {
+    let original: StoredProfile?
+    @StateObject private var read: ProfileFormStart
+
+    init(original: StoredProfile?) {
+        self.original = original
+        _read = StateObject(wrappedValue: ProfileFormStart(original))
+    }
+
+    var body: some View { ProfileEditorForm(original: original, read: read) }
+}
+
+/// What the editor starts with: read once and before its first frame, so it does not open empty.
+@MainActor
+final class ProfileFormStart: ObservableObject {
+    let name: String
+    private(set) var text = ""
+    private(set) var native = false
+    private(set) var stallCheck = false
+    private(set) var error: String?
+
+    init(_ original: StoredProfile?) {
+        name = original?.name ?? ""
+        if let original, original.type == "urltest" {
+            stallCheck = original.stallCheck
+            return
+        }
+        var err: NSError?
+        if let original, original.native || original.json.contains("\"carrier\"") {
+            let carrier = RliosCarrierEditable(original.json, &err)
+            if err == nil, !carrier.isEmpty {
+                native = true
+                text = ProfileFormFields.pretty(carrier)
+                return
+            }
+            err = nil
+        }
+        text = RliosEditableJSON(original?.json ?? "{}", &err)
+        error = err?.localizedDescription
+    }
+}
+
+private struct ProfileEditorForm: View {
     @EnvironmentObject private var store: ProfileStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     let original: StoredProfile?
-    @State private var name = ""
-    @State private var text = ""
-    @State private var loaded = (name: "", text: "")
+    @State private var name: String
+    @State private var text: String
+    private let loaded: (name: String, text: String)
     /// A native transport: its carrier settings are edited, not an outbound.
-    @State private var native = false
-    @State private var stallCheck = false
+    private let native: Bool
+    @State private var stallCheck: Bool
     @State private var error: String?
     @State private var editingJSON = false
     @State private var askSave = false
     @State private var askDelete = false
+
+    init(original: StoredProfile?, read: ProfileFormStart) {
+        self.original = original
+        loaded = (read.name, read.text)
+        native = read.native
+        _name = State(initialValue: read.name)
+        _text = State(initialValue: read.text)
+        _stallCheck = State(initialValue: read.stallCheck)
+        _error = State(initialValue: read.error)
+    }
 
     private var hasForm: Bool {
         guard let object = ProfileFormFields.object(text) else { return false }
@@ -415,7 +471,6 @@ struct ProfileEditorView: View {
                 ProfileJSONSheet(text: $text).mobileThemed()
             }
             .interactiveDismissDisabled(dirty)
-            .onAppear(perform: load)
             }
         }
     }
@@ -427,30 +482,6 @@ struct ProfileEditorView: View {
 
     private func leave() {
         if dirty { askSave = true } else { dismiss() }
-    }
-
-    private func load() {
-        if isManagedProfile { return }
-        name = original?.name ?? ""
-        if let original, isAutoSelect {
-            stallCheck = original.stallCheck
-            loaded = (name, text)
-            return
-        }
-        var err: NSError?
-        if let original, original.native || original.json.contains("\"carrier\"") {
-            let carrier = RliosCarrierEditable(original.json, &err)
-            if err == nil, !carrier.isEmpty {
-                native = true
-                text = ProfileFormFields.pretty(carrier)
-                loaded = (name, text)
-                return
-            }
-            err = nil
-        }
-        text = RliosEditableJSON(original?.json ?? "{}", &err)
-        if let err { error = err.localizedDescription }
-        loaded = (name, text)
     }
 
     private func save() {
@@ -478,8 +509,13 @@ struct ProfileEditorView: View {
 struct ProfileJSONSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var text: String
-    @State private var draft = ""
+    @State private var draft: String
     @State private var invalid = false
+
+    init(text: Binding<String>) {
+        _text = text
+        _draft = State(initialValue: text.wrappedValue)
+    }
 
     var body: some View {
         NavigationStack {
@@ -502,7 +538,6 @@ struct ProfileJSONSheet: View {
                 }
                 .alert("Этот JSON не является допустимым профилем данного типа", isPresented: $invalid) { Button("OK") {} }
         }
-        .onAppear { draft = text }
     }
 }
 

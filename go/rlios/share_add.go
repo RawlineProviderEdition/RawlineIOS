@@ -276,22 +276,19 @@ func ownServer(p Profile, depth int) (Profile, bool) {
 		return Profile{}, false
 	}
 	if p.Outbound != nil {
-		if p.Carrier == nil && !proxyTypes[str(p.Outbound["type"])] {
+		if !proxyTypes[str(p.Outbound["type"])] {
 			return Profile{}, false
 		}
 		p.Outbound = copyMap(p.Outbound)
-		for _, k := range []string{"bind_interface", "inet4_bind_address", "inet6_bind_address"} {
-			delete(p.Outbound, k)
-		}
-		if p.Outbound["type"] == "openconnect" {
-			withoutWrappers(p.Outbound)
-		}
+		deleteFold(p.Outbound, "detour") // names a server that is not here
+		withoutBinds(p.Outbound)
+		withoutWrappers(p.Outbound)
 	}
 	if p.Xray != nil {
-		if p.Carrier == nil && !xrayProxyProtocols[strings.ToLower(str(p.Xray["protocol"]))] {
+		if !xrayProxyProtocols[strings.ToLower(str(p.Xray["protocol"]))] {
 			return Profile{}, false
 		}
-		p.Xray = xrayFromStored(p.Xray)
+		p.Xray = withoutDialer(xrayFromStored(p.Xray))
 	}
 	for i, m := range p.Members {
 		member, ok := ownServer(m, depth+1)

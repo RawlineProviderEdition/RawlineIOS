@@ -6,7 +6,7 @@ import WebKit
 
 /// MAX accounts (RawlineMobile's MaxAccount): the web client's token, the group the calls are made in, the
 /// session's device and the client's user agent, in the Keychain. They come from the sign-in in a server's
-/// settings (TurnAccountSection) or an imported accounts profile (AccountTransfer, docs/accounts-import.md);
+/// settings (TurnAccountSection), or an older version imported them;
 /// profiles that run on MAX get it when the app connects.
 @MainActor
 final class MAXAccountStore: ObservableObject {
@@ -17,8 +17,6 @@ final class MAXAccountStore: ObservableObject {
         var group: String
         var device: String
         var userAgent: [String: String]
-        /// Signed in here, not imported: its session stays on this device.
-        var signedIn: Bool?
         /// The key of the file where the tunnel leaves a session the service renewed (MaxRenewal).
         var renewKey: String?
     }
@@ -36,7 +34,11 @@ final class MAXAccountStore: ObservableObject {
     /// The first bound account (what a profile without its own choice runs on).
     var binding: Binding? { Self.slots.lazy.compactMap { self.bindings[$0] }.first }
     var linkedSlots: [Int] { Self.slots.filter { bindings[$0] != nil } }
-    var freeSlot: Int? { Self.slots.first { bindings[$0] == nil } }
+    /// For a new account: rather one no server asks for, or it would take over the servers of a removed account.
+    var freeSlot: Int? {
+        let free = Self.slots.filter { bindings[$0] == nil }, asked = MAXAccountChoice.slots
+        return free.first { !asked.contains($0) } ?? free.first
+    }
 
     init() {
         for slot in Self.slots { bindings[slot] = Self.read(Self.account(slot)) }
@@ -106,9 +108,9 @@ final class MAXAccountStore: ObservableObject {
         try reload()
         let wanted = slot ?? linkedSlots.first
         if let slot {
-            guard bindings[slot] != nil else { throw VKError("Аккаунт MAX профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            guard bindings[slot] != nil else { throw VKError(String(localized: "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams")) }
         }
-        guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
+        guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → стрелка у «Источника TURN»)") }
         let key = chosen.renewKey ?? MaxRenewal.newKey()
         if chosen.renewKey == nil {
             chosen.renewKey = key
@@ -162,13 +164,29 @@ enum MAXAccountChoice {
     private static let key = "max-account-choice"
 
     static func slot(for profile: StoredProfile) -> Int? {
-        UserDefaults.standard.dictionary(forKey: key)?[profile.link ?? profile.id.uuidString] as? Int
+        let all = UserDefaults.standard.dictionary(forKey: key)
+        return (all?[profile.id.uuidString] ?? profile.link.flatMap { all?[$0] }) as? Int
     }
 
     static func set(_ slot: Int?, for profile: StoredProfile) {
         var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        all[profile.link ?? profile.id.uuidString] = slot
+        all[profile.id.uuidString] = slot
         UserDefaults.standard.set(all, forKey: key)
+    }
+
+    /// VKAccountChoice.slots and keep.
+    static var slots: Set<Int> { Set((UserDefaults.standard.dictionary(forKey: key) ?? [:]).values.compactMap { $0 as? Int }) }
+
+    static func keep(_ slot: Int, for profiles: [StoredProfile]) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        for profile in profiles { all[profile.id.uuidString] = slot }
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    static func change(_ change: ([String: Int]) -> [String: Int]) {
+        let all = (UserDefaults.standard.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Int }
+        let next = change(all)
+        if next != all { UserDefaults.standard.set(next, forKey: key) }
     }
 }
 
@@ -256,7 +274,7 @@ struct MAXWebView: UIViewRepresentable {
                 "screen": page["screen"] as? String ?? "", "timezone": page["zone"] as? String ?? "",
             ]
             parent.status = nil
-            parent.finished(MAXAccountStore.Binding(token: token, group: group, device: device, userAgent: agent, signedIn: true))
+            parent.finished(MAXAccountStore.Binding(token: token, group: group, device: device, userAgent: agent))
         }
 
         static let readPage = """

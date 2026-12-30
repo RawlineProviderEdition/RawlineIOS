@@ -41,6 +41,28 @@ jobs:
           GOOS=darwin GOARCH=arm64 go vet ./...
           go test -count=1 ./...
 
+  memcheck-rust:
+    name: Memory check, ${{ matrix.lib }}
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        lib: [csqtt, csqtt-compat, csqttr, csqtt26, slipstream, aivpn]
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: memcheck-rust
+          key: memcheck-rust-${{ matrix.lib }}-${{ hashFiles('scripts/build_memcheck_rust.sh', 'go/patches/rust_ios.py', 'scripts/build_rust_ios.sh', 'scripts/build_aivpn_ios.sh', 'rust.properties') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_memcheck_rust.sh ${{ matrix.lib }} memcheck-rust
+      - uses: actions/upload-artifact@v7
+        with:
+          name: memcheck-rust-${{ matrix.lib }}
+          path: memcheck-rust
+          retention-days: 1
+
   config-check:
     name: Configs pass the RawlineCore checkers
     if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
@@ -54,36 +76,49 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
       - name: Checkout and prepare Rawline core
+        run: bash scripts/checkout_core_linux.sh
+      - name: The Rust libraries are prepared as this Rawline does it
         run: |
-          set -euo pipefail
-          CORE_DIR="$RUNNER_TEMP/Rawline"
-          git init -q "$CORE_DIR"
-          git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
-          git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
-          git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
-          bash scripts/prepare_core_ios.sh "$CORE_DIR"
-          mkdir -p "$CORE_DIR/core/cmd/rlcheck"
-          cp go/rlcheck/main.go "$CORE_DIR/core/cmd/rlcheck/"
-          mkdir -p "$CORE_DIR/core/cmd/carriercheck"
-          cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
-          mkdir -p "$CORE_DIR/core/cmd/memcheck"
-          cp go/memcheck/*.go "$CORE_DIR/core/cmd/memcheck/"
-          echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
+          rust=$(sed -n 's/^RUST_RAWLINE_REF=//p' rust.properties)
+          git init -q "$RUNNER_TEMP/scripts" && cd "$RUNNER_TEMP/scripts"
+          git fetch -q --depth=1 --filter=blob:none https://github.com/ttrroyy/Rawline.git "$rust" "$QWDTT_REF"
+          git diff --exit-code "$rust" "$QWDTT_REF" -- 'script/*csqtt*.py'
       - name: Check every sample link's config
-        working-directory: ${{ env.CORE_DIR }}/core
+        working-directory: ${{ runner.temp }}/Rawline/core
         run: CGO_ENABLED=0 go run -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego ./cmd/rlcheck
       - name: Native transports run in process
-        working-directory: ${{ env.CORE_DIR }}/core
+        working-directory: ${{ runner.temp }}/Rawline/core
         run: CGO_ENABLED=0 go run -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0 ./cmd/carriercheck
-      # iOS ends the extension at 50 MB: 40 paused downloads, then running ones, over every kind of transport.
+
+  memory:
+    needs: memcheck-rust
+    name: Memory under load ${{ matrix.part }}
+    if: github.repository == 'RawlineProviderEdition/RawlineProviderEditioniOS'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read core.properties
+        run: grep -v '^#' core.properties >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Checkout and prepare Rawline core
+        run: bash scripts/checkout_core_linux.sh
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: memcheck-rust-*
+          path: ${{ runner.temp }}/servers
+          merge-multiple: true
       - name: Memory of every transport under load
-        working-directory: ${{ env.CORE_DIR }}/core
         env:
-          LIMIT_MB: 50
-          PARALLEL: 2
-        run: |
-          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
-          "$RUNNER_TEMP/memcheck"
+          PART: ${{ matrix.part }}
+          PARTS: 4
+        run: bash scripts/memcheck_linux.sh
 
   core:
     name: RawlineCore xcframework
@@ -185,7 +220,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/${{ matrix.framework }}.xcframework
-          key: rust-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'scripts/check_macho_align.py', 'go/patches/rust_ios.py', 'core.properties') }}
+          key: rust-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'scripts/check_macho_align.py', 'go/patches/rust_ios.py', 'core.properties', 'rust.properties') }}
       - name: Build ${{ matrix.framework }}.xcframework
         if: steps.cache.outputs.cache-hit != 'true'
         run: bash scripts/build_rust_ios.sh ${{ matrix.lib }} "$GITHUB_WORKSPACE/Frameworks"
@@ -244,6 +279,22 @@ jobs:
         run: |
           swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o "$RUNNER_TEMP/provider-policy"
           "$RUNNER_TEMP/provider-policy"
+      - name: A copied rule gets a name of its own
+        run: |
+          swiftc App/RuleCopyName.swift tests/rule-copy/main.swift -o "$RUNNER_TEMP/rule-copy"
+          "$RUNNER_TEMP/rule-copy"
+      - name: Copies of a server have a TURN choice each
+        run: |
+          swiftc App/ChoiceKeys.swift tests/choice-keys/main.swift -o "$RUNNER_TEMP/choice-keys"
+          "$RUNNER_TEMP/choice-keys"
+      - name: The rules the connections screen adds
+        run: |
+          swiftc App/RouteModels.swift App/SimpleRules.swift tests/simple-rules/main.swift -o "$RUNNER_TEMP/simple-rules"
+          "$RUNNER_TEMP/simple-rules"
+      - name: A large subscription is listed at once
+        run: |
+          swiftc -O Shared/Models.swift Shared/AppGroup.swift Shared/ProviderPolicy.swift App/ServerOrder.swift tests/server-order/main.swift -o "$RUNNER_TEMP/server-order"
+          "$RUNNER_TEMP/server-order"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
@@ -291,7 +342,7 @@ jobs:
   request-release:
     name: Request signed release
     if: github.ref_type == 'tag' && github.repository == 'ttrroyy/RawlineIOS'
-    needs: [go-test, config-check, app]
+    needs: [go-test, config-check, memory, app]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/create-github-app-token@v3

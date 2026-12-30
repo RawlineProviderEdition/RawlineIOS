@@ -275,6 +275,10 @@ func overTCP(warp Profile, server string) (Profile, error) {
 	if warp.Outbound["type"] != "masque" {
 		return warp, fmt.Errorf("WARP в режиме WireGuard работает по UDP, а «%s» передаёт только TCP: выберите WARP в режиме MASQUE", server)
 	}
+	if warp.Outbound["detour_handshake_only"] == true {
+		return warp, fmt.Errorf("WARP может перейти на прямое подключение только по UDP, а «%s» передаёт только TCP: "+
+			"выберите другой сервер или выключите в WARP «Сменить регион через сервер»", server)
+	}
 	out := copyMap(warp.Outbound)
 	out["http_version"] = 2
 	delete(out, "disable_version_fallback")

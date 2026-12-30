@@ -66,15 +66,14 @@ if [ "$(git -C "$FT_SRC" rev-parse HEAD 2>/dev/null)" != "$FREETURN" ]; then
   git -C "$FT_SRC" checkout -q FETCH_HEAD
 fi
 test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
-"$PY" "$ROOT/go/patches/patch_freeturn_ios.py" "$FT_SRC" "$CARRIERS" "$CORE"
+RLIOS_RAWLINE_QWDTT="$QWDTT_SRC" "$PY" "$ROOT/go/patches/patch_freeturn_ios.py" "$FT_SRC" "$CARRIERS" "$CORE"
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$FT_SRC/go.mod" "$CORE"
 # The other transports RawlineMobile builds from an upstream checkout plus its own client, at the
 # commits its scripts/build_olcrtc.sh, build_carrier_clients.sh and build_dns_engines.sh pin
 # (fetch_upstream is defined above, with qWDTT).
-# MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit
-# RawlineMobile's scripts/build_mrtt.sh pins.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 69f134df3b8935040471f4d166177078948d433a
-export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
+# MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the same commit as qWDTT, and all of them
+# the order of the packets that came over many relays (qwdtt/reorder.go).
+export RLIOS_RAWLINE_QWDTT="$QWDTT_SRC"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
   # An assignment, not "for mod in $(...)": there a failed patch would go unnoticed.
@@ -83,14 +82,14 @@ while read -r name url commit dir; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
-olcrtc https://github.com/ghostlane-project/olcrtc.git e46307cedc67d3236aba3da3e521dc04f4cabd81
+olcrtc https://github.com/ghostlane-project/olcrtc.git d79316302c56a0515504f28225afb4221bb8a44d
 openflux https://github.com/p1neappleXpress/OpenFlux.git 0a4e645da6b38efea019ed92c7b46e4b17634d1b
 openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d87530226243cf86030225a0e
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
 soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
 dnstun https://github.com/net2share/vaydns.git ac32f18afc31b987ae401bed48bbed1932ae5562
-mdtt https://github.com/ttrroyy/MRTT.git a647599e280c3e2a1044a2403ac6c85242a6e4ee mdtt
-mrtt https://github.com/ttrroyy/MRTT.git 7aeedca3060bb07549f60e8c24ada1dee6255068 go_client
+mdtt https://github.com/ttrroyy/MRTT.git 7cee745b6a270e4fdc814335a317ce960a13dcdb mdtt
+mrtt https://github.com/ttrroyy/MRTT.git 7cee745b6a270e4fdc814335a317ce960a13dcdb go_client
 wdttplus https://github.com/Ivan4537/WDTT-Plus.git dac381251e803d94092a329af0674201649e2643 go_client
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's
@@ -121,4 +120,5 @@ sys.argv = ["reality_overlay.py", "--in-place"]
 reality_overlay.main()')
 # Buffers for a process that iOS ends at 50 MB.
 "$PY" "$ROOT/go/patches/patch_memory_ios.py" "$CORE"
+"$PY" "$ROOT/go/patches/patch_start_ios.py" "$CORE"
 echo "RawlineCore prepared for iOS"

@@ -6,10 +6,8 @@ import SwiftUI
 struct WdttPlusAdminView: View {
     let server: [String: String]
     @EnvironmentObject private var store: ProfileStore
-    @State private var accesses: [[String: Any]] = []
-    @State private var info: [String: Any] = [:]
-    @State private var loading = false
-    @State private var message: String?
+    /// "passwords": the accesses, "server": its settings.
+    @StateObject private var page: ServerPage<[String: Any]>
     @State private var label = ""
     @State private var hashes = ""
     @State private var days = 30
@@ -26,7 +24,14 @@ struct WdttPlusAdminView: View {
 
     struct QRItem: Identifiable { let text: String; var id: String { text } }
 
+    init(server: [String: String]) {
+        self.server = server
+        _page = StateObject(wrappedValue: ServerPage("wdttplus", server))
+    }
+
     private var json: String { DeployStore.json(server) }
+    private var accesses: [[String: Any]] { page.answer?["passwords"] as? [[String: Any]] ?? [] }
+    private var info: [String: Any] { page.answer?["server"] as? [String: Any] ?? [:] }
 
     var body: some View {
         List {
@@ -34,14 +39,15 @@ struct WdttPlusAdminView: View {
             createSection
             Section {
                 NavigationLink("Настройки сервера") { WdttPlusSettingsView(server: server, info: info) }
+                    .disabled(info.isEmpty) // or saving there would write defaults over what the server has
                 NavigationLink("Резервные копии") { WdttPlusBackupsView(server: server) }
             }
         }
+        .serverPage(ready: page.ready, loading: page.loading)
         .mobileForm()
         .navigationTitle("WDTT Plus")
-        .overlay { if loading { ProgressView() } }
-        .refreshable { call {} }
-        .task { call {} }
+        .refreshable { await refresh() }
+        .task { await refresh() }
         .sheet(item: Binding(get: { qr.map { QRItem(text: $0) } }, set: { qr = $0?.text })) { item in
             if let image = QRCodes.make(item.text) {
                 Image(uiImage: image).interpolation(.none).resizable().scaledToFit().padding(32)
@@ -52,7 +58,7 @@ struct WdttPlusAdminView: View {
             TextField("", text: Binding(get: { editing?.value ?? "" }, set: { editing?.value = $0 }))
             Button("Сохранить") {
                 if let e = editing {
-                    call { var err: NSError?; _ = RliosWdttPlusAdminSet(json, e.password, e.field, e.value, &err); if let err { throw err } }
+                    call { json in var err: NSError?; _ = RliosWdttPlusAdminSet(json, e.password, e.field, e.value, &err); if let err { throw err } }
                 }
                 editing = nil
             }
@@ -62,10 +68,10 @@ struct WdttPlusAdminView: View {
 
     private var accessSection: some View {
         Section {
-            if accesses.isEmpty, !loading { Text("Доступов нет").foregroundStyle(.secondary) }
+            if page.answer != nil, accesses.isEmpty { Text("Доступов нет").foregroundStyle(.secondary) }
             ForEach(accesses.indices, id: \.self) { i in row(accesses[i]) }
         } footer: {
-            if let message { Text(message) }
+            if let message = page.message { Text(message) }
         }
     }
 
@@ -74,13 +80,13 @@ struct WdttPlusAdminView: View {
             TextField("Имя", text: $label)
             TextField("Хеши VK через запятую", text: $hashes).textInputAutocapitalization(.never).autocorrectionDisabled()
             Stepper("Дней: \(days == 0 ? "без срока" : "\(days)")", value: $days, in: 0...365, step: days < 30 ? 1 : 30)
-            Button("Создать") { create() }.disabled(loading)
+            Button("Создать") { create() }.disabled(page.busy)
         }
     }
 
     private func create() {
-        let (l, h, d, j) = (label, hashes, days, json)
-        call { var e: NSError?; _ = RliosWdttPlusAdminCreate(j, l, h, d, "", &e); if let e { throw e } }
+        let (l, h, d) = (label, hashes, days)
+        call { json in var e: NSError?; _ = RliosWdttPlusAdminCreate(json, l, h, d, "", &e); if let e { throw e } }
         label = ""
     }
 
@@ -108,11 +114,11 @@ struct WdttPlusAdminView: View {
             }
             Button(status == "deactivated" ? "Включить" : "Отключить") {
                 let command = status == "deactivated" ? "activate" : "deactivate"
-                call { var e: NSError?; _ = RliosWdttPlusAdminAction(json, command, password, &e); if let e { throw e } }
+                call { json in var e: NSError?; _ = RliosWdttPlusAdminAction(json, command, password, &e); if let e { throw e } }
             }
             if !device.isEmpty {
                 Button("Отвязать устройство") {
-                    call { var e: NSError?; _ = RliosWdttPlusAdminAction(json, "reset-device", password, &e); if let e { throw e } }
+                    call { json in var e: NSError?; _ = RliosWdttPlusAdminAction(json, "reset-device", password, &e); if let e { throw e } }
                 }
             }
             Button("Имя…") { editing = Edit(password: password, field: "label", title: "Имя доступа", value: a["label"] as? String ?? "") }
@@ -120,7 +126,7 @@ struct WdttPlusAdminView: View {
             Button("Срок…") { editing = Edit(password: password, field: "expiry", title: "Дней с сегодня (0 — без срока)", value: "30") }
             Button("Пароль…") { editing = Edit(password: password, field: "password", title: "Новый пароль доступа", value: "") }
             Button("Удалить", role: .destructive) {
-                call { var e: NSError?; _ = RliosWdttPlusAdminAction(json, "delete", password, &e); if let e { throw e } }
+                call { json in var e: NSError?; _ = RliosWdttPlusAdminAction(json, "delete", password, &e); if let e { throw e } }
             }
         }
     }
@@ -134,41 +140,31 @@ struct WdttPlusAdminView: View {
         }
     }
 
-    private func call(_ action: @escaping () async throws -> Void) {
-        loading = true
+    nonisolated private static func list(_ json: String) throws -> [String: Any] {
+        var error: NSError?
+        let raw = RliosWdttPlusAdminList(json, &error)
+        if let error { throw error }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
+    }
+
+    private func refresh() async {
         let json = self.json
-        Task.detached {
-            var note: String?
-            var list: [[String: Any]] = []
-            var srv: [String: Any] = [:]
-            do {
-                try await action()
-                var error: NSError?
-                let raw = RliosWdttPlusAdminList(json, &error)
-                if let error { throw error }
-                let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
-                list = obj["passwords"] as? [[String: Any]] ?? []
-                srv = obj["server"] as? [String: Any] ?? [:]
-            } catch {
-                note = error.localizedDescription
-            }
-            let (l, s, n) = (list, srv, note)
-            await MainActor.run {
-                if n == nil { accesses = l; info = s }
-                message = n
-                loading = false
-            }
-        }
+        await page.refresh { try Self.list(json) }
+    }
+
+    private func call(_ action: @escaping @Sendable (String) async throws -> Void) {
+        let json = self.json
+        Task { await page.act { try await action(json); return try Self.list(json) } }
     }
 }
 
 struct WdttPlusSettingsView: View {
     let server: [String: String]
     let info: [String: Any]
-    @State private var dns = ""
-    @State private var limit = 10
-    @State private var ports = ""
-    @State private var host = ""
+    @State private var dns: String
+    @State private var limit: Int
+    @State private var ports: String
+    @State private var host: String
     @State private var working = false
     @State private var message: String?
 
@@ -193,31 +189,48 @@ struct WdttPlusSettingsView: View {
         }
         .mobileForm()
         .navigationTitle("Настройки сервера")
-        .onAppear {
-            dns = (info["dns"] as? String) ?? ((info["dns"] as? [String])?.joined(separator: ",") ?? "")
-            limit = (info["limit"] as? Int) ?? (info["max_clients"] as? Int) ?? 10
-            ports = info["default_ports"] as? String ?? "56000,56001,9000"
-            let ip = info["public_ip"] as? String ?? ""
-            host = ip == "auto" ? "" : ip
-        }
+    }
+
+    init(server: [String: String], info: [String: Any]) {
+        self.server = server
+        self.info = info
+        _dns = State(initialValue: (info["dns"] as? String) ?? ((info["dns"] as? [String])?.joined(separator: ",") ?? ""))
+        _limit = State(initialValue: (info["limit"] as? Int) ?? (info["max_clients"] as? Int) ?? 10)
+        _ports = State(initialValue: info["default_ports"] as? String ?? "56000,56001,9000")
+        let ip = info["public_ip"] as? String ?? ""
+        _host = State(initialValue: ip == "auto" ? "" : ip)
     }
 }
 
 struct WdttPlusBackupsView: View {
     let server: [String: String]
-    @State private var status: [String: Any] = [:]
-    @State private var working = false
-    @State private var message: String?
-    @State private var enabled = true
-    @State private var interval = 24
-    @State private var retention = 7
+    @StateObject private var page: ServerPage<[String: Any]>
+    @State private var plan: Plan
+
+    private struct Plan: Equatable {
+        var enabled = true
+        var interval = 24
+        var retention = 7
+
+        init(_ status: [String: Any]?) {
+            if let v = status?["enabled"] as? Bool { enabled = v }
+            if let v = status?["interval_hours"] as? Int { interval = v }
+            if let v = status?["retention"] as? Int { retention = v }
+        }
+    }
+
+    init(server: [String: String]) {
+        self.server = server
+        _page = StateObject(wrappedValue: ServerPage("backups", server))
+        _plan = State(initialValue: Plan(ServerAnswers.last(ServerAnswers.key("backups", server))))
+    }
 
     var body: some View {
         List {
             Section("Автоматически") {
-                Toggle("Включены", isOn: $enabled)
-                Stepper("Каждые \(interval) ч", value: $interval, in: 6...168, step: 6)
-                Stepper("Хранить: \(retention)", value: $retention, in: 2...90)
+                Toggle("Включены", isOn: $plan.enabled)
+                Stepper("Каждые \(plan.interval) ч", value: $plan.interval, in: 6...168, step: 6)
+                Stepper("Хранить: \(plan.retention)", value: $plan.retention, in: 2...90)
                 Button("Применить") { run("configure") }
             }
             Section {
@@ -237,14 +250,18 @@ struct WdttPlusBackupsView: View {
             } header: {
                 Text("Копии")
             } footer: {
-                if let message { Text(message) }
+                if let message = page.message { Text(message) }
             }
         }
+        .disabled(page.busy)
+        .serverPage(ready: page.ready, loading: page.loading)
         .mobileForm()
         .navigationTitle("Резервные копии")
-        .overlay { if working { ProgressView() } }
-        .disabled(working)
-        .task { run("status") }
+        .task {
+            let (json, before) = (DeployStore.json(server), plan)
+            // What the person has set meanwhile stays.
+            if await page.refresh({ try Self.ask(json, "status", "", before) }), plan == before { plan = Plan(page.answer) }
+        }
     }
 
     static func details(_ b: [String: Any]) -> String {
@@ -255,27 +272,23 @@ struct WdttPlusBackupsView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var backups: [[String: Any]] { status["backups"] as? [[String: Any]] ?? [] }
+    private var backups: [[String: Any]] { page.answer?["backups"] as? [[String: Any]] ?? [] }
+
+    nonisolated private static func ask(_ json: String, _ op: String, _ id: String, _ plan: Plan) throws -> [String: Any] {
+        var error: NSError?
+        let raw = RliosWdttPlusAdminBackups(json, op, id, plan.enabled, plan.interval, plan.retention, &error)
+        if let error { throw error }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
+    }
 
     private func run(_ op: String, id: String = "") {
-        working = true
-        let (j, e, i, r) = (DeployStore.json(server), enabled, interval, retention)
-        Task.detached {
-            var error: NSError?
-            let raw = RliosWdttPlusAdminBackups(j, op, id, e, i, r, &error)
-            let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
-            let note = error?.localizedDescription ?? (op == "verify" ? "Копия проверена" : nil)
-            await MainActor.run {
-                if let obj, op != "verify" {
-                    status = obj
-                    if let v = obj["enabled"] as? Bool { enabled = v }
-                    if let v = obj["interval_hours"] as? Int { interval = v }
-                    if let v = obj["retention"] as? Int { retention = v }
-                }
-                message = note
-                working = false
-                if op == "verify" { run("status") }
+        let (json, plan) = (DeployStore.json(server), plan)
+        Task {
+            let done = await page.act(note: op == "verify" ? String(localized: "Копия проверена") : nil) {
+                let answer = try Self.ask(json, op, id, plan)
+                return try op == "verify" ? Self.ask(json, "status", "", plan) : answer
             }
+            if done { self.plan = Plan(page.answer) }
         }
     }
 }

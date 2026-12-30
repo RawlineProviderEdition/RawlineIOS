@@ -60,8 +60,7 @@ struct RawlineApp: App {
             .onChange(of: store.routeChanges) { _ in vpn.reload(store) }
             .onChange(of: store.stops) { _ in vpn.disconnect() }
             .onOpenURL { url in
-                // A file opened with Rawline (AirDrop, Files, "Open in"): an accounts profile goes to its
-                // confirmed import, anything else to the usual import.
+                // A file opened with Rawline (AirDrop, Files, "Open in") goes to the usual import.
                 if url.isFileURL {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -71,12 +70,7 @@ struct RawlineApp: App {
                         store.message = String(localized: "Не удалось прочитать файл")
                         return
                     }
-                    // A .rwlaccounts file is an accounts profile even when broken: the inbox says what is wrong.
-                    if url.pathExtension.lowercased() == "rwlaccounts" || AccountImportInbox.isAccountsProfile(text) {
-                        AccountImportInbox.shared.offer(text, delay: 0.3)
-                    } else {
-                        Task { await store.importText(text) }
-                    }
+                    Task { await store.importText(text) }
                     return
                 }
                 // rawline://import?url=<subscription> or a share link opened with the app.

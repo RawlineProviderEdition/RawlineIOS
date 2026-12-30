@@ -244,45 +244,58 @@ struct SubscriptionSettingsView: View {
 
 /// RawlineMobile's account lab: the VK and MAX accounts relay profiles take TURN from.
 struct AccountLabView: View {
-    /// Changes with every sign-in, import and removal: the list follows it.
-    @ObservedObject private var inbox = AccountImportInbox.shared
+    /// Changes with every sign-in and removal: the list follows it.
+    @ObservedObject private var events = AccountEvents.shared
     @ObservedObject private var second = MAXAccountStore.shared
     @State private var removing: TurnChoice?
-    @State private var result: String?
-    @State private var sharing: ShareTarget?
+    /// The tab tapped; until then the first one that has an account.
+    @State private var tapped: TurnService?
 
     var body: some View {
+        let first = VKAccountStore.linked, slots = second.linkedSlots
+        let tab = tapped ?? (first.isEmpty ? .second : .first)
         Form {
-            Section {
-                let first = VKAccountStore.linked
-                if first.isEmpty, second.linkedSlots.isEmpty {
-                    Text("Аккаунтов нет").foregroundStyle(.secondary)
-                }
-                ForEach(first, id: \.slot) { store in
-                    row(.first(store.slot), service: .first, title: store.title, detail: store.status, failed: store.expired)
-                }
-                ForEach(second.linkedSlots, id: \.self) { slot in
-                    row(.second(slot), service: .second, title: second.title(slot), detail: second.detail(slot))
-                }
-            } footer: {
-                Text("Аккаунты добавляются в настройках сервера: Изменить → Добавить TURN аккаунт. Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Чтобы удалить аккаунт, смахните его влево.")
-            }.mobileRow()
-            Section {
-                Button(action: export) { Label("Экспорт профиля аккаунтов", systemImage: "square.and.arrow.up") }
-            } footer: {
-                Text("Файл с импортированными аккаунтами: храните как пароль. Аккаунты, в которые вы вошли на этом устройстве, в него не попадают.")
-            }.mobileRow()
+            if first.isEmpty, slots.isEmpty {
+                Section {
+                    Text("Привяжите TURN аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN». После этого он появится здесь.")
+                        .foregroundStyle(.secondary)
+                }.mobileRow()
+            } else {
+                Section {
+                    Picker("Сервис", selection: Binding(get: { tab }, set: { tapped = $0 })) {
+                        ForEach([TurnService.first, .second]) { Text(verbatim: $0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if tab == .first {
+                        if first.isEmpty { none(.first) }
+                        ForEach(first, id: \.slot) { store in
+                            row(.first(store.slot), service: .first, title: store.title, detail: store.status, failed: store.expired)
+                        }
+                    } else {
+                        if slots.isEmpty { none(.second) }
+                        ForEach(slots, id: \.self) { slot in
+                            row(.second(slot), service: .second, title: second.title(slot), detail: second.detail(slot))
+                        }
+                    }
+                } footer: {
+                    Text("Аккаунты добавляются в настройках сервера: Изменить → стрелка у «Источника TURN». Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Привязка не меняет источник TURN: выберите аккаунт в самом сервере. Что берут новые серверы, задаётся в «Режимах по умолчанию для ретрансляторов». Чтобы удалить аккаунт, смахните его влево.")
+                }.mobileRow()
+            }
         }
         .mobileForm()
         .navigationTitle("Лаборатория аккаунтов")
         .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { if let removing { TurnAccounts.remove(removing) } }
+            Button("Удалить", role: .destructive) {
+                // The tab stays when its last account goes.
+                if case .second? = removing { tapped = .second } else { tapped = .first }
+                if let removing { TurnAccounts.remove(removing) }
+            }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Он удалится с этого устройства для всех серверов.") }
-        .alert("Аккаунты", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(verbatim: result ?? "") }
-        .shareSheet($sharing)
+    }
+
+    private func none(_ service: TurnService) -> some View {
+        Text("Аккаунтов \(service.title) пока нет").foregroundStyle(.secondary)
     }
 
     private func row(_ choice: TurnChoice, service: TurnService, title: String, detail: String, failed: Bool = false) -> some View {
@@ -294,13 +307,6 @@ struct AccountLabView: View {
         } icon: { Image(systemName: service.symbol) }
         .swipeActions { Button("Удалить", role: .destructive) { removing = choice } }
         .contextMenu { Button(role: .destructive) { removing = choice } label: { Label("Удалить", systemImage: "trash") } }
-    }
-
-    private func export() {
-        guard let text = AccountTransfer.exportText() else { result = String(localized: "Нет импортированных аккаунтов"); return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.rwlaccounts")
-        do { try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection]); sharing = ShareTarget(url: url) }
-        catch { result = error.localizedDescription }
     }
 }
 
@@ -449,7 +455,7 @@ struct MobileSubscriptionsView: View {
 
     private func subtitle(_ sub: Subscription) -> String {
         if let error = sub.lastError { return error }
-        let count = store.db.profiles.filter { $0.group == sub.id.uuidString }.count
+        let count = store.count(sub.id.uuidString)
         var parts = [String(localized: "Серверов: \(count)")]
         if let updated = sub.updated { parts.append(updated.formatted(date: .numeric, time: .shortened)) }
         return parts.joined(separator: " · ")

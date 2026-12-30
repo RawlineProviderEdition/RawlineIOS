@@ -185,7 +185,7 @@ jobs:
           name: Compute Rust transport cache key
           command: |
             set -euo pipefail
-            shasum -a 256 scripts/build_rust_ios.sh scripts/check_macho_align.py go/patches/rust_ios.py core.properties > /tmp/rust-inputs.sha256
+            shasum -a 256 scripts/build_rust_ios.sh scripts/check_macho_align.py go/patches/rust_ios.py core.properties rust.properties > /tmp/rust-inputs.sha256
       - restore_cache:
           keys:
             - rust-xcode27-<< parameters.lib >>-{{ checksum "/tmp/rust-inputs.sha256" }}
@@ -249,6 +249,14 @@ jobs:
             /tmp/max-renewal
             swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o /tmp/provider-policy
             /tmp/provider-policy
+            swiftc App/RuleCopyName.swift tests/rule-copy/main.swift -o /tmp/rule-copy
+            /tmp/rule-copy
+            swiftc App/ChoiceKeys.swift tests/choice-keys/main.swift -o /tmp/choice-keys
+            /tmp/choice-keys
+            swiftc App/RouteModels.swift App/SimpleRules.swift tests/simple-rules/main.swift -o /tmp/simple-rules
+            /tmp/simple-rules
+            swiftc -O Shared/Models.swift Shared/AppGroup.swift Shared/ProviderPolicy.swift App/ServerOrder.swift tests/server-order/main.swift -o /tmp/server-order
+            /tmp/server-order
       - run:
           name: Generate Xcode project with XcodeGen
           command: |

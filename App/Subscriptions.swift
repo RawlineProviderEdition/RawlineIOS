@@ -17,7 +17,15 @@ struct SubscriptionView: View {
     @State private var minutes = ""
     @State private var timeout = ""
 
-    private var servers: Int { store.db.profiles.filter { $0.group == sub.id.uuidString }.count }
+    init(sub: Subscription) {
+        _sub = State(initialValue: sub)
+        _read = State(initialValue: sub)
+        _url = State(initialValue: sub.url)
+        _minutes = State(initialValue: sub.updateMinutes.map(String.init) ?? "")
+        _timeout = State(initialValue: sub.timeoutSeconds.map(String.init) ?? "")
+    }
+
+    private var servers: Int { store.count(sub.id.uuidString) }
 
     var body: some View {
         Form {
@@ -41,7 +49,7 @@ struct SubscriptionView: View {
                 Button("Обновить сейчас") {
                     // The edits on this screen (address, timeout, filters) first: the update uses them.
                     save()
-                    // An address that is not http(s) is not saved: nothing to update from until it is fixed.
+                    // A wrong address is not saved: nothing to update from until it is fixed.
                     if urlError == nil { Task { await store.update(sub); reload() } }
                 }
             }
@@ -129,7 +137,6 @@ struct SubscriptionView: View {
         .mobileForm()
         .navigationTitle(sub.name)
         .onAppear {
-            if read == nil { read = sub }
             url = sub.url
             minutes = sub.updateMinutes.map(String.init) ?? ""
             timeout = sub.timeoutSeconds.map(String.init) ?? ""
@@ -147,6 +154,9 @@ struct SubscriptionView: View {
             if let u = URL(string: trimmed), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil {
                 sub.url = trimmed
                 urlError = nil
+            } else if RliosIsInlineSubscription(trimmed) {
+                urlError = RliosReadsInlineSubscription(trimmed) ? nil : InlineSubscription.damaged
+                if urlError == nil, sub.url != trimmed { (sub.url, sub.autoUpdate) = (trimmed, false) }
             } else {
                 urlError = String(localized: "Нужен адрес http(s)://")
             }
@@ -205,5 +215,56 @@ enum SubscriptionRefresh {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 3600)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// A subscription whose address carries the servers itself, mrttsub:// or rawline://add/ (rlios subscription_inline.go).
+/// The address holds passwords: it is shown only where the user edits or shares it.
+enum InlineSubscription {
+    struct Found: Decodable {
+        var link: String
+        /// Empty when the link is damaged.
+        var name: String
+    }
+
+    struct Damaged: LocalizedError {
+        var errorDescription: String? { InlineSubscription.damaged }
+    }
+
+    static var damaged: String { String(localized: "Некорректная подписка MRTT") }
+
+    /// The mrttsub:// links of a pasted text; none when it also holds other links.
+    static func find(_ text: String) -> [Found] {
+        (try? JSONDecoder().decode([Found].self, from: Data(RliosInlineSubscriptions(text).utf8))) ?? []
+    }
+}
+
+/// A link with several servers: they become a subscription or go into the open group (RawlineMobile's importBundle).
+struct ServerSetView: View {
+    @EnvironmentObject private var store: ProfileStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    let set: ProfileStore.ServerSet
+    @State private var name = ""
+
+    var body: some View {
+        FittedSheet {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Серверов в ссылке: \(set.count)").font(.geologica(20, .bold)).padding(.horizontal, 6).padding(.top, 28)
+                TextField("Название", text: $name).font(.geologica(16)).foregroundStyle(palette.text)
+                    .padding(.horizontal, 18).frame(minHeight: 54).glass(MobilePalette.row)
+                Button("Добавить как подписку") {
+                    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let (link, own) = (set.link, set.name)
+                    Task { await store.addSubscription(url: link, name: title.isEmpty ? own : title) }
+                    dismiss()
+                }
+                .buttonStyle(SheetRowStyle())
+                Button("Добавить в «\(set.group)»") { store.addServers(set.output); dismiss() }.buttonStyle(SheetRowStyle())
+                Button("Отмена") { dismiss() }.buttonStyle(SheetRowStyle())
+            }
+            .padding(.horizontal, 14).padding(.bottom, 20)
+        }
+        .onAppear { if name.isEmpty { name = set.name } }
     }
 }

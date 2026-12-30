@@ -20,6 +20,8 @@ type proxySet struct {
 	withoutWarp string
 	// running are the WARPs of another set that this one joins: its groups take their tags (warp_wrap.go).
 	running map[string]string
+	// tests are the tags the servers of native transports are tested under, by sessionUser (held.go).
+	tests map[string]string
 }
 
 // add puts profile p in the set under tag. detour, when set, is the tag p dials through.
@@ -86,6 +88,10 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	out["tag"] = tag
 	if detour != "" {
 		out["detour"] = detour
+		if out["type"] == "masque" && out["detour_handshake_only"] == true && fmt.Sprint(out["http_version"]) == "2" {
+			return fmt.Errorf("%s: перейти на прямое подключение умеет только HTTP/3: поставьте в WARP HTTP/3 "+
+				"или выключите «Сменить регион через сервер»", firstNonEmpty(p.Name, "WARP MASQUE"))
+		}
 	}
 	if out["type"] == "mieru" && !strings.EqualFold(str(out["transport"]), "UDP") {
 		// Mieru's streams have no window of their own: one that nobody reads stops the TCP connection it shares

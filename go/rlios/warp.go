@@ -3,6 +3,7 @@ package rlios
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -68,6 +69,11 @@ func WarpProfile(mode string, id WarpIdentity) (Profile, error) {
 	return ParseLink(link)
 }
 
+// openedThroughServer is a MASQUE WARP that needs the server before it only to open its tunnel, in its link too.
+func openedThroughServer(p Profile) (Profile, error) {
+	return ParseLink(strings.Replace(p.Link, "?", "?detour_handshake_only=true&", 1))
+}
+
 func warpHostPort(endpoint string, defaultPort int) string {
 	endpoint = strings.TrimSpace(endpoint)
 	if host, port, err := net.SplitHostPort(endpoint); err == nil {
@@ -100,4 +106,33 @@ func (r WarpRegistration) hosts() (out []string) {
 		}
 	}
 	return out
+}
+
+func isFakeAddress(address netip.Addr) bool {
+	address = address.Unmap()
+	return netip.MustParsePrefix(fakeIPv4).Contains(address) || netip.MustParsePrefix(fakeIPv6).Contains(address)
+}
+
+// warpDirectRun is a core with nothing but the direct outbound, on the physical network iface: past a running VPN. Names
+// go to the system resolver, or with fake set to the user's own direct DNS by address, else to 1.1.1.1.
+func warpDirectRun(settings Settings, fake bool, iface string) RunConfig {
+	dns := map[string]any{"type": "local", "tag": tagDNSDirect}
+	if fake {
+		dns = map[string]any{"type": "udp", "tag": tagDNSDirect, "server": "1.1.1.1"}
+		if own, err := dnsServer(tagDNSDirect, settings.DirectDNS, ""); err == nil && net.ParseIP(str(own["server"])) != nil {
+			dns = own
+		}
+	}
+	strategy := "prefer_ipv4"
+	if !settings.IPv6 {
+		strategy = "ipv4_only"
+	}
+	run := RunConfig{Core: map[string]any{
+		"log":       map[string]any{"level": "warn"},
+		"dns":       map[string]any{"servers": []any{dns}, "strategy": strategy},
+		"outbounds": []any{map[string]any{"type": "direct", "tag": tagDirect}},
+		"route":     map[string]any{"final": tagDirect, "default_domain_resolver": tagDNSDirect},
+	}}
+	bindProbeToInterface(&run, iface)
+	return run
 }

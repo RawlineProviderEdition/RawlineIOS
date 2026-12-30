@@ -5,7 +5,9 @@ import SwiftUI
 struct DNSSettingsView: View {
     @EnvironmentObject private var store: ProfileStore
     @Environment(\.palette) private var palette
-    @State private var problem: String?
+    /// Known from the last check, or the warning would push the rows down as the screen opens.
+    private static var lastProblem: String?
+    @State private var problem = DNSSettingsView.lastProblem
 
     var body: some View {
         Form {
@@ -76,6 +78,7 @@ struct DNSSettingsView: View {
     private func check() {
         var error: NSError?
         problem = RliosCheckSettings(store.settings.json, &error) ? nil : error?.localizedDescription
+        Self.lastProblem = problem
     }
 
     private func server(_ title: LocalizedStringKey, _ value: Binding<String>, _ offers: [DNSServerView.Offer]) -> some View {
@@ -125,7 +128,15 @@ struct DNSServerView: View {
     let title: LocalizedStringKey
     @Binding var address: String
     let offers: [Offer]
-    @State private var own = ""
+    @State private var own: String
+
+    init(title: LocalizedStringKey, address: Binding<String>, offers: [Offer]) {
+        self.title = title
+        _address = address
+        self.offers = offers
+        let current = address.wrappedValue
+        _own = State(initialValue: offers.contains { $0.address == current } ? "" : current)
+    }
 
     var body: some View {
         Form {
@@ -159,7 +170,6 @@ struct DNSServerView: View {
         .mobileForm()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if !offers.contains(where: { $0.address == address }) { own = address } }
     }
 
     private func use() {
@@ -216,8 +226,14 @@ struct DNSRuleEditor: View {
     @Environment(\.palette) private var palette
     @State var rule: DNSOptions.Rule
     let save: (DNSOptions.Rule) -> Void
-    @State private var text = ""
+    @State private var text: String
     @State private var problem: String?
+
+    init(rule: DNSOptions.Rule, save: @escaping (DNSOptions.Rule) -> Void) {
+        _rule = State(initialValue: rule)
+        self.save = save
+        _text = State(initialValue: rule.sites.joined(separator: "\n"))
+    }
 
     var body: some View {
         Form {
@@ -238,7 +254,6 @@ struct DNSRuleEditor: View {
         .mobileForm()
         .navigationTitle("Правило DNS")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if text.isEmpty { text = rule.sites.joined(separator: "\n") } }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Сохранить", action: finish) }

@@ -116,7 +116,7 @@ func (r *deployRun) update(percent int, step string) {
 }
 
 func (r *deployRun) redact(text string) string {
-	for _, k := range []string{"sshPassword", "key", "keyPassword", "sudoPassword", "password", "webPassword", "botToken", "adminToken", "secretPath"} {
+	for _, k := range []string{"sshPassword", "key", "keyPassword", "sudoPassword", "password", "webPassword", "botToken", "adminToken", "secretPath", "mdttKey"} {
 		if v := r.s[k]; v != "" {
 			text = strings.ReplaceAll(text, v, "[скрыто]")
 		}
@@ -197,7 +197,7 @@ func (r *deployRun) connect() error {
 	}
 	r.mu.Lock()
 	r.conn = conn
-	stopping := r.stopping
+	stopping := r.stopping || r.ctx.Err() != nil
 	r.mu.Unlock()
 	if stopping {
 		_ = conn.Close()

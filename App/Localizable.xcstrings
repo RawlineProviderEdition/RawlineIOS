@@ -111,6 +111,16 @@
         }
       }
     },
+    "Аккаунт MAX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MAX account"
+          }
+        }
+      }
+    },
     "Аккаунт VK": {
       "localizations": {
         "en": {
@@ -341,22 +351,22 @@
         }
       }
     },
-    "Добавить аккаунт": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add account"
-          }
-        }
-      }
-    },
     "Добавлено профилей: %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Profiles added: %lld"
+          }
+        }
+      }
+    },
+    "Добавлено профилей: %lld. Пути к файлам сертификатов и ключей убраны: этих файлов здесь нет, вставьте их содержимое": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiles added: %lld. Paths to certificate and key files were removed: those files are not here, paste their contents"
           }
         }
       }
@@ -597,16 +607,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not connect: %@"
-          }
-        }
-      }
-    },
-    "Сначала добавьте сервер, который работает через TURN. Затем откройте его: Изменить → Добавить TURN аккаунт.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a server that works through TURN first. Then open it: Edit → Add TURN account."
           }
         }
       }
@@ -2221,12 +2221,32 @@
         }
       }
     },
-    "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.": {
+    "«%@» – не IPv%lld-адрес.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloudflare did not register WARP: its server did not answer or refused. Connect to a working server and try again. If Cloudflare is blocked on your network, turn on “TLS fragmentation” in the advanced settings."
+            "value": "“%@” is not an IPv%lld address."
+          }
+        }
+      }
+    },
+    "Через сервер «%@» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP could not be registered through the server “%@”: the server does not work or blocks Cloudflare. Choose another server."
+          }
+        }
+      }
+    },
+    "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, выберите рабочий сервер в поле «Подключать» или включите «Фрагментация TLS» в дополнительных настройках.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare did not register WARP directly: its server did not answer or refused. If Cloudflare is blocked on your network, choose a working server under “Connect” or turn on “TLS fragmentation” in the advanced settings."
           }
         }
       }
@@ -2601,16 +2621,6 @@
         }
       }
     },
-    "Похож на обычный HTTPS, работает и там, где не проходит UDP.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Looks like ordinary HTTPS and works even where UDP does not pass."
-          }
-        }
-      }
-    },
     "Регистрирую WARP в Cloudflare…": {
       "localizations": {
         "en": {
@@ -2871,16 +2881,6 @@
         }
       }
     },
-    "TURN аккаунт": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TURN account"
-          }
-        }
-      }
-    },
     "Как в профиле": {
       "localizations": {
         "en": {
@@ -2927,6 +2927,1046 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: %lld removed by country; the other servers do not fit the filter either, but were kept"
+          }
+        }
+      }
+    },
+    "Процессор": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU"
+          }
+        }
+      }
+    },
+    "Память": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory"
+          }
+        }
+      }
+    },
+    "Диск": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk"
+          }
+        }
+      }
+    },
+    "VPS работает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPS uptime"
+          }
+        }
+      }
+    },
+    "MRTT работает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MRTT uptime"
+          }
+        }
+      }
+    },
+    "Подключения": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connections"
+          }
+        }
+      }
+    },
+    "Устройства в сети": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices online"
+          }
+        }
+      }
+    },
+    "Потоки": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streams"
+          }
+        }
+      }
+    },
+    "Действующие конфиги": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active configs"
+          }
+        }
+      }
+    },
+    "Память MRTT": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MRTT memory"
+          }
+        }
+      }
+    },
+    "Трафик": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traffic"
+          }
+        }
+      }
+    },
+    "Клиентам": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To clients"
+          }
+        }
+      }
+    },
+    "От клиентов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From clients"
+          }
+        }
+      }
+    },
+    "VPS принимает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPS receives"
+          }
+        }
+      }
+    },
+    "VPS отправляет": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPS sends"
+          }
+        }
+      }
+    },
+    "Клиентам с запуска": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To clients since start"
+          }
+        }
+      }
+    },
+    "От клиентов с запуска": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From clients since start"
+          }
+        }
+      }
+    },
+    "Журнал сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server log"
+          }
+        }
+      }
+    },
+    "Показать журнал": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show log"
+          }
+        }
+      }
+    },
+    "Обновить журнал": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh log"
+          }
+        }
+      }
+    },
+    "Скопировать журнал": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy log"
+          }
+        }
+      }
+    },
+    "Последние строки, новые сверху. В журнале бывают адреса клиентов.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest lines, newest first. The log may contain client addresses."
+          }
+        }
+      }
+    },
+    "Мониторинг есть на сервере MRTT 2.7 и новее. Обновите сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring needs an MRTT 2.7 or newer server. Update the server."
+          }
+        }
+      }
+    },
+    "%@ · ядер: %lld · нагрузка %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · cores: %lld · load %@"
+          }
+        }
+      }
+    },
+    "%@ из %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@"
+          }
+        }
+      }
+    },
+    "%lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld"
+          }
+        }
+      }
+    },
+    "%lld д %lld ч": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld d %lld h"
+          }
+        }
+      }
+    },
+    "%lld ч %lld мин": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld h %lld min"
+          }
+        }
+      }
+    },
+    "%lld мин": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min"
+          }
+        }
+      }
+    },
+    "%@ Мбит/с": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Mbit/s"
+          }
+        }
+      }
+    },
+    "Мониторинг и журнал": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring and log"
+          }
+        }
+      }
+    },
+    "Обновить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        }
+      }
+    },
+    "Некорректная подписка MRTT": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damaged MRTT subscription"
+          }
+        }
+      }
+    },
+    "Серверов в ссылке: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servers in the link: %lld"
+          }
+        }
+      }
+    },
+    "Добавить как подписку": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add as a subscription"
+          }
+        }
+      }
+    },
+    "Добавить в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to “%@”"
+          }
+        }
+      }
+    },
+    "Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните влево, чтобы удалить, вправо, чтобы дублировать.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The first matching rule from the top applies. Hold a rule to drag it; swipe left to delete it, right to duplicate it."
+          }
+        }
+      }
+    },
+    "Дублировать правило": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate rule"
+          }
+        }
+      }
+    },
+    "Дублировать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate"
+          }
+        }
+      }
+    },
+    "Создать подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate QUIC signature"
+          }
+        }
+      }
+    },
+    "Подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QUIC signature"
+          }
+        }
+      }
+    },
+    "Имитируемый домен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain to imitate"
+          }
+        }
+      }
+    },
+    "Не удалось создать подпись QUIC": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not generate the QUIC signature"
+          }
+        }
+      }
+    },
+    "Создание…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generating…"
+          }
+        }
+      }
+    },
+    "Заполняет I1–I5 первыми пакетами QUIC, которые браузер отправил бы на указанный домен, чтобы рукопожатие выглядело как HTTP/3-соединение с ним. Создаётся на телефоне, ничего не отправляется.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fills I1 to I5 with the first QUIC packets a browser would send to the chosen domain, so the handshake looks like an HTTP/3 connection to it. Generated on the phone, nothing is sent."
+          }
+        }
+      }
+    },
+    "Ядро вернуло недопустимую подпись QUIC.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core returned an invalid QUIC signature."
+          }
+        }
+      }
+    },
+    "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a “server → WARP” chain: sites see the server's region while the traffic goes directly. Needs HTTP/3 and a server that passes UDP"
+          }
+        }
+      }
+    },
+    "Сейчас: вы → WARP «%@» → сайт. Регион даёт %@, трафик через него не идёт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now: you → WARP “%@” → site. %@ gives the region; the traffic does not pass it."
+          }
+        }
+      }
+    },
+    "зависит от приложения, устройства или сети: здесь не проверяется": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depends on the app, device or network: not checked here"
+          }
+        }
+      }
+    },
+    "Сменить регион через сервер, а трафик пускать напрямую": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the region through the server, send the traffic directly"
+          }
+        }
+      }
+    },
+    "Регион останется вашим. Чтобы сменить его, выберите сервер в нужной стране.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region stays yours. To change it, choose a server in the country you need."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, но весь трафик пойдёт через него. Менять регион и пускать трафик напрямую умеет только MASQUE.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, but all traffic goes through it. Only MASQUE can change the region and send the traffic directly."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, но весь трафик пойдёт через него. Включите галку выше, чтобы трафик шёл напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, but all traffic goes through it. Tick the box above to send the traffic directly."
+          }
+        }
+      }
+    },
+    "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения и должен пропускать UDP. Подключайтесь к готовой цепочке.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The region becomes the server's, and the traffic goes directly at your own line's speed. The server is needed only while connecting and must pass UDP. Connect to the ready chain."
+          }
+        }
+      }
+    },
+    "Похож на обычный HTTPS. Только он может сменить регион через сервер и при этом пускать трафик напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like ordinary HTTPS. Only it can change the region through a server and still send the traffic directly."
+          }
+        }
+      }
+    },
+    "MASQUE, смена региона": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MASQUE, region change"
+          }
+        }
+      }
+    },
+    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP did not open through the server “%@” or did not move to the direct line. This happens when the server does not pass UDP, your network blocks Cloudflare or the server reaches another Cloudflare node. Choose another server or clear “Change the region through the server”."
+          }
+        }
+      }
+    },
+    "Действия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "Сейчас действует маршрутизация подписки, правила клиента не применяются.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription's routing is in effect, the client's rules do not apply."
+          }
+        }
+      }
+    },
+    "Этот профиль маршрутизации обновляется по ссылке.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This routing profile is updated from its link."
+          }
+        }
+      }
+    },
+    "Сработало правило: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched rule: %@"
+          }
+        }
+      }
+    },
+    "Изменить правила в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the rules in “%@”"
+          }
+        }
+      }
+    },
+    "Другой сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another server"
+          }
+        }
+      }
+    },
+    "Копировать адрес": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the address"
+          }
+        }
+      }
+    },
+    "Скопировано: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied: %@"
+          }
+        }
+      }
+    },
+    "Закрыть все соединения (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close all connections (%lld)"
+          }
+        }
+      }
+    },
+    "Закрыть соединение": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the connection"
+          }
+        }
+      }
+    },
+    "Развернуть всё": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand all"
+          }
+        }
+      }
+    },
+    "Свернуть всё": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse all"
+          }
+        }
+      }
+    },
+    "Прокси": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy"
+          }
+        }
+      }
+    },
+    "Правила «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rules of “%@”"
+          }
+        }
+      }
+    },
+    "Правила сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server's rules"
+          }
+        }
+      }
+    },
+    "Отмеченное попадает в эти правила; снятая галка удаляет правило.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is ticked goes into these rules; clearing a tick removes the rule."
+          }
+        }
+      }
+    },
+    "Отмеченное идёт через выбранный сервер; снятая галка удаляет правило.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is ticked goes through the chosen server; clearing a tick removes the rule."
+          }
+        }
+      }
+    },
+    "Правила сохранятся в новом маршрутном профиле «%@», и он станет текущим.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rules will be saved in a new routing profile, “%@”, which becomes the current one."
+          }
+        }
+      }
+    },
+    "Профиль маршрутизации «%@».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing profile “%@”."
+          }
+        }
+      }
+    },
+    "Выберите сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a server"
+          }
+        }
+      }
+    },
+    "Назад": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "сейчас в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "now in “%@”"
+          }
+        }
+      }
+    },
+    "раньше сработает %@ в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ in “%2$@” is matched first"
+          }
+        }
+      }
+    },
+    "Мои правила": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My rules"
+          }
+        }
+      }
+    },
+    "Адреса напрямую": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct addresses"
+          }
+        }
+      }
+    },
+    "Заблокированные адреса": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked addresses"
+          }
+        }
+      }
+    },
+    "Адреса в обход WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Addresses past WARP"
+          }
+        }
+      }
+    },
+    "Адреса через прокси": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Addresses through the proxy"
+          }
+        }
+      }
+    },
+    "Правила сохранены в «%@»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rules are saved in “%@”"
+          }
+        }
+      }
+    },
+    "Не удалось закрыть соединение": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection could not be closed"
+          }
+        }
+      }
+    },
+    "Источник TURN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TURN source"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind an account"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт VK": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a VK account"
+          }
+        }
+      }
+    },
+    "Привязать аккаунт MAX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a MAX account"
+          }
+        }
+      }
+    },
+    "Развёрнуто": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "Свёрнуто": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "Вход в свой аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your account"
+          }
+        }
+      }
+    },
+    "Вход в свой аккаунт и группа для звонков": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your account and pick a group for calls"
+          }
+        }
+      }
+    },
+    "Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account is bound. To use it, choose it in “TURN source”."
+          }
+        }
+      }
+    },
+    "Через какой сервис идёт этот сервер. Выбор действует сразу и со следующего подключения. Привязка аккаунта источник не меняет. Привязанный аккаунт доступен всем серверам и остаётся в лаборатории аккаунтов, даже если удалить сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service this server goes through. The choice is saved at once and takes effect from the next connection. Binding an account does not change the source. A bound account is available to all servers and stays in the account lab even if the server is deleted."
+          }
+        }
+      }
+    },
+    "аккаунт отвязан: привяжите снова или выберите VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the account is unbound: bind it again or choose VK Teams"
+          }
+        }
+      }
+    },
+    "Как в профиле: ссылки на звонки или аккаунт сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As in the profile: call links or the server’s account"
+          }
+        }
+      }
+    },
+    "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account profiles are no longer supported. Sign in to the account in the server’s settings: Edit → the arrow of “TURN source”"
+          }
+        }
+      }
+    },
+    "Привяжите TURN аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN». После этого он появится здесь.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bind a TURN account in the server’s settings: Edit → the arrow of “TURN source”. It will then appear here."
+          }
+        }
+      }
+    },
+    "Аккаунты добавляются в настройках сервера: Изменить → стрелка у «Источника TURN». Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Привязка не меняет источник TURN: выберите аккаунт в самом сервере. Что берут новые серверы, задаётся в «Режимах по умолчанию для ретрансляторов». Чтобы удалить аккаунт, смахните его влево.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accounts are added in the server’s settings: Edit → the arrow of “TURN source”. They stay here even if the server is deleted and are available to all servers. Binding does not change the TURN source: choose the account in the server itself. What new servers take is set in “Default modes for relays”. To delete an account, swipe it left."
+          }
+        }
+      }
+    },
+    "Аккаунт VK этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server’s VK account is unbound: sign in again in the server’s settings (Edit → the arrow of “TURN source”) or choose VK Teams there"
+          }
+        }
+      }
+    },
+    "Аккаунт MAX этого сервера отвязан: войдите снова в настройках сервера (Изменить → стрелка у «Источника TURN») или выберите там VK Teams": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server’s MAX account is unbound: sign in again in the server’s settings (Edit → the arrow of “TURN source”) or choose VK Teams there"
           }
         }
       }

@@ -10,12 +10,6 @@ import (
 	"strings"
 )
 
-// ownLinkTypes are the types whose JSON is another app's own storage: here they come by their usual links.
-var ownLinkTypes = map[string]string{
-	"qwdtt": "qWDTT", "wdttplus": "WDTT Plus", "csqtt": "CSQTT", "mrtt": "MRTT", "freeturn": "FreeTurn", "aivpn": "AIVPN",
-	"openflux": "OpenFlux", "openfluxkey": "OpenFlux", "cottendns": "CottenDNS", "slipstream": "Slipstream", "soar": "Soar", "sstp": "SSTP",
-}
-
 var transportKeys = map[string][]string{
 	"http":        {"type", "host", "path", "method", "headers", "idle_timeout", "ping_timeout"},
 	"ws":          {"type", "path", "headers", "max_early_data", "early_data_header_name"},
@@ -53,9 +47,8 @@ func textList(lines []string) []any {
 func fromStored(in map[string]any) (map[string]any, error) {
 	out := copyMap(in)
 	// An interface or a local address of the computer the profile came from.
-	for _, k := range []string{"bind_interface", "inet4_bind_address", "inet6_bind_address"} {
-		delete(out, k)
-	}
+	withoutBinds(out)
+	withoutWrappers(out)
 	for _, k := range []string{"stream_receive_window", "connection_receive_window"} {
 		if text, ok := out[k].(string); ok {
 			if n, err := strconv.ParseUint(strings.TrimSpace(text), 10, 63); err == nil {
@@ -70,7 +63,6 @@ func fromStored(in map[string]any) (map[string]any, error) {
 			delete(out, k)
 		}
 		if out["type"] == "openconnect" {
-			withoutWrappers(out)
 			storedOpenConnect(out)
 			break
 		}
@@ -282,14 +274,20 @@ func amneziaTexts(out map[string]any) {
 // withoutWrappers drops the programs an OpenConnect server would have the core start while it signs in: they are of the
 // computer the profile came from, and iOS starts none.
 func withoutWrappers(out map[string]any) {
-	for _, k := range []string{"csd", "hip", "tncc"} {
-		if check, ok := out[k].(map[string]any); ok && check["wrapper_path"] != nil {
-			check = copyMap(check)
-			if delete(check, "wrapper_path"); len(check) == 0 {
-				delete(out, k)
-			} else {
-				out[k] = check
-			}
+	for k, v := range out {
+		check, ok := v.(map[string]any)
+		if !ok || !foldIn(k, []string{"csd", "hip", "tncc"}) {
+			continue
+		}
+		had := len(check)
+		check = copyMap(check)
+		if deleteFold(check, "wrapper_path"); len(check) == had {
+			continue
+		}
+		if len(check) == 0 {
+			delete(out, k)
+		} else {
+			out[k] = check
 		}
 	}
 }
@@ -319,6 +317,7 @@ func storedOpenConnect(out map[string]any) {
 
 // xrayFromStored is fromStored for a server of Xray's: XDNS resolvers are kept beside its settings.
 func xrayFromStored(in map[string]any) map[string]any {
+	in = xrayNames(in)
 	stream, ok := in["streamSettings"].(map[string]any)
 	if !ok {
 		return in
@@ -382,9 +381,8 @@ func toStored(in map[string]any) map[string]any {
 
 // wdttPlusFromStored reads WDTT Plus's settings as Rawline stores them, by way of its link; the device id is left out.
 func wdttPlusFromStored(obj map[string]any) (Profile, error) {
-	hashes, _ := textLines(obj["hashes"])
-	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {strings.Join(hashes, ",")},
-		"name": {str(obj["tag"])}}
+	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {storedHashes(obj)},
+		"name": {storedName(obj)}, "dtls": {"56000"}, "wg": {"56001"}, "local": {"9000"}}
 	for param, key := range map[string]string{"dtls": "server_port", "wg": "wg_port", "local": "local_port", "max_workers": "max_workers", "workers": "workers"} {
 		if n := int(num(obj[key])); n > 0 {
 			q.Set(param, strconv.Itoa(n))
@@ -409,8 +407,4 @@ func wdttPlusFromStored(obj map[string]any) (Profile, error) {
 	}
 	p.Supported = carrierLinked(p.Type)
 	return p, nil
-}
-
-func errOwnLink(typ string) error {
-	return fmt.Errorf("%s: скопируйте обычную ссылку этого сервера", ownLinkTypes[typ])
 }

@@ -82,9 +82,10 @@ func xrayDialer(out map[string]any) string {
 // withoutDialer is the outbound as a server of its own: what it dialled through is another member of the chain, or
 // an outbound that only cut the TLS hello and is not in this app's config.
 func withoutDialer(out map[string]any) map[string]any {
-	out = copyMap(out)
+	out = xrayNames(out)
 	delete(out, "tag")
 	delete(out, "proxySettings")
+	delete(out, "sendThrough") // a local address of the computer it came from
 	if stream, ok := out["streamSettings"].(map[string]any); ok {
 		out["streamSettings"] = streamWithoutDialer(stream)
 	}
@@ -92,12 +93,14 @@ func withoutDialer(out map[string]any) map[string]any {
 }
 
 // streamWithoutDialer is dialThrough undone, XHTTP's download leg included: a dialer left there names an outbound this
-// app's config does not have, and Xray refuses to start.
+// app's config does not have, and Xray refuses to start. An interface is of the computer the server came from. The keys
+// are as xrayNames writes them.
 func streamWithoutDialer(stream map[string]any) map[string]any {
 	stream = copyMap(stream)
 	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
 		sockopt = copyMap(sockopt)
 		delete(sockopt, "dialerProxy")
+		delete(sockopt, "interface")
 		delete(sockopt, "domainStrategy") // would outrank the core's resolver
 		stream["sockopt"] = sockopt
 	}
@@ -126,6 +129,7 @@ func xrayDialing(items []any) (list []any) {
 	found := false
 	for _, item := range items {
 		obj, _ := item.(map[string]any)
+		obj = xrayNames(obj)
 		if _, whole := obj["outbounds"].([]any); whole || obj["type"] != nil || str(obj["protocol"]) == "" || strings.EqualFold(str(obj["protocol"]), "fedarisha") {
 			continue
 		}
@@ -145,6 +149,7 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 	var servers []map[string]any
 	for _, item := range list {
 		out, _ := item.(map[string]any)
+		out = xrayNames(out)
 		protocol := str(out["protocol"])
 		if protocol == "" || out["type"] != nil {
 			continue
@@ -225,7 +230,7 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 // is, for Xray to refuse. proxySettings, removed too, becomes sockopt.dialerProxy: a server this run does not have
 // then fails the connection, where dropping it would dial past the first hop.
 func flatXray(out map[string]any) map[string]any {
-	out = copyMap(out)
+	out = xrayNames(out)
 	if proxy, ok := out["proxySettings"].(map[string]any); ok {
 		if xrayDialer(out) == str(proxy["tag"]) && str(proxy["tag"]) != "" {
 			out["streamSettings"] = dialThrough(out["streamSettings"], str(proxy["tag"]))
