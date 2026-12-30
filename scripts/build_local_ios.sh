@@ -68,6 +68,7 @@ else
   git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
   git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
   bash scripts/run_timed.sh core bash scripts/build_core_ios.sh "$CORE_DIR" "$ROOT/Frameworks"
+  chmod -R u+w "${CORE_DIR:?}"
   rm -rf "$CORE_DIR"
   python3 scripts/validate_xcframework.py Frameworks/RawlineCore.xcframework \
     --header-symbol RliosNewTunnel --header-symbol MobileNewInstance
