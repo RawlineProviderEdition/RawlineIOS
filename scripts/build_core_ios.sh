@@ -1,11 +1,19 @@
 #!/bin/bash
-# Builds Frameworks/RawlineCore.xcframework (RawlineCore/mobile + rlios, one Go runtime) for iOS devices
-# and the simulator. Needs macOS with Xcode, Go, gomobile + gobind (sagernet fork) on PATH, python3.
+# Builds Frameworks/RawlineCore.xcframework (RawlineCore/mobile + rlios, one Go runtime) for iOS devices.
+# Needs macOS with Xcode, Go, gomobile + gobind (sagernet fork) on PATH, python3.
 # Usage: build_core_ios.sh <Rawline checkout> [output dir]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RAWLINE=$(cd "${1:?Rawline checkout}" && pwd)
 OUT=${2:-$ROOT/Frameworks}
+# Reuse Go's compilation cache across local builds and restored CI caches.
+if [ -z "${GOCACHE:-}" ]; then
+  if [ "$(uname -s)" = Darwin ]; then
+    export GOCACHE="$HOME/Library/Caches/rawline-go-build"
+  else
+    export GOCACHE="${XDG_CACHE_HOME:-$HOME/.cache}/rawline-go-build"
+  fi
+fi
 
 # Android's tags (script/build_android.sh) with NaïveProxy on cronet-go's iOS static library (its system
 # frameworks are linked by project.yml), minus with_gvisor (sing-box 1.15's own sing-tun stack is
@@ -21,11 +29,16 @@ GOOS=ios GOARCH=arm64 CGO_ENABLED=1 go list -deps -tags "$TAGS" ./mobile ./rlios
 
 mkdir -p "$OUT"
 rm -rf "$OUT/RawlineCore.xcframework"
-gomobile bind -v -target ios,iossimulator -iosversion 16.0 -o "$OUT/RawlineCore.xcframework" -trimpath \
+# Explicit arch: sagernet/gomobile treats bare "-target ios" as ios + iossimulator.
+gomobile bind -v -target ios/arm64 -iosversion 16.0 -o "$OUT/RawlineCore.xcframework" -trimpath \
   -ldflags "-s -w -checklinkname=0 -X github.com/sagernet/sing-box/constant.Version=${VERSION_SINGBOX} -X runtime.godebugDefault=multipathtcp=0" \
   -tags "$TAGS" ./mobile ./rlios
 
-test -d "$OUT/RawlineCore.xcframework"
+test -d "$OUT/RawlineCore.xcframework/ios-arm64"
+if [ -n "$(find "$OUT/RawlineCore.xcframework" -maxdepth 1 -type d -name '*simulator*' -print -quit)" ]; then
+  echo "RawlineCore.xcframework unexpectedly contains a simulator slice" >&2
+  exit 1
+fi
 find "$OUT/RawlineCore.xcframework" -maxdepth 2 -type d -name '*.framework' -print
 grep -q 'RliosNewTunnel' "$OUT"/RawlineCore.xcframework/ios-arm64/RawlineCore.framework/Headers/*.h
 grep -q 'MobileNewInstance' "$OUT"/RawlineCore.xcframework/ios-arm64/RawlineCore.framework/Headers/*.h

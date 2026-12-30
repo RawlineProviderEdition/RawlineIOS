@@ -45,11 +45,13 @@ cd go/rlios && test -z "$(gofmt -l .)" && go vet ./... && GOOS=darwin GOARCH=arm
 swiftc Shared/MaxRenewal.swift tests/max-renewal/main.swift -o /tmp/max-renewal && /tmp/max-renewal
 swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o /tmp/provider-policy && /tmp/provider-policy
 
-# Build frameworks & unsigned IPA (macOS with Xcode + XcodeGen + Rust + Go)
-bash scripts/build_core_ios.sh "$PWD/Frameworks"
+# Fast local device-only build (persistent caches, validated framework reuse, parallel assets/tests, unsigned IPA)
+bash scripts/build_local_ios.sh
+
+# Individual device-only framework builds (macOS with Xcode + XcodeGen + Rust + Go)
+bash scripts/build_core_ios.sh /path/to/ttrroyy-Rawline-checkout "$PWD/Frameworks"
 bash scripts/build_aivpn_ios.sh "$PWD/Frameworks"
 for lib in csqtt csqtt-compat csqttr csqtt26 slipstream; do bash scripts/build_rust_ios.sh "$lib" "$PWD/Frameworks"; done
-bash scripts/fetch_rulesets.sh
 xcodegen generate
 xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO RAWLINE_BUILD_COMMIT_HASH="$(git rev-parse --short=7 HEAD)" build
 ```
@@ -76,7 +78,7 @@ xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release -sd
 
 ### iOS (`RawlineProviderEditioniOS`)
 - `project.yml` & `core.properties` — XcodeGen spec (App, Tunnel, Widget targets) and pinned Go/Core commits.
-- `.circleci/config.yml` — Primary fast cached iOS CI (`m4pro.medium`, Xcode `27.1.0`, cached `RawlineCore` + Rust frameworks, produces `Rawline-unsigned.ipa`).
+- `.circleci/config.yml` — Primary cached device-only iOS CI (`m4pro.medium`, Xcode `27.1.0`, single `build-ios` macOS job with validated per-framework caches + shared Go/Cargo/toolchain caches, produces `Rawline-unsigned.ipa`).
 - `.github/workflows/{ios,upstream-sync}.yml` — GitHub Actions Go/config checks, backup macOS build, upstream sync.
 - `scripts/` & `go/patches/` — `prepare_core_ios.sh`, `build_core_ios.sh`, `build_rust_ios.sh`, `build_aivpn_ios.sh`, `carrierpatch.py` (in-process carrier rewrite), `patch_memory_ios.py` (50 MB NE jetsam tuning), `patch_core_ios.py`.
 - `third_party/rawlinemobile/carriers/olcrtc/protect_bridge.go` — Exposes `SetSocketProtector` so `go/rlios` can bind `olcrtc` probe sockets via `IP_BOUND_IF`/`IPV6_BOUND_IF`.
@@ -139,7 +141,7 @@ xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release -sd
   - Re-signed/sideloaded IPA tunnel startup (dynamic App Group + `.appex` discovery, inline config handoff, IPC live logs, bundled `.srs` copy).
   - `olcrtc` ping reliability: `waitProbeSOCKS` readiness polling + `SetSocketProtector` (`IP_BOUND_IF`/`IPV6_BOUND_IF`) to bypass active third-party/Rawline VPNs.
   - Connection check hides exit IP while keeping country flag & code; User-Agent set to `Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92-<commit>`.
-  - Repo renamed to `RawlineProviderEdition/RawlineProviderEditioniOS`; CircleCI `m4pro.medium` pipeline cached & passing (`Rawline-unsigned.ipa` artifact in `build-app`).
+  - Repo renamed to `RawlineProviderEdition/RawlineProviderEditioniOS`; CircleCI `m4pro.medium` pipeline cached & passing (`Rawline-unsigned.ipa` artifact in `build-ios`).
 
 ### Half-Finished Features & Desktop Prep Status
 - **Desktop (`RawlineProviderEditionDesktop`)**: **Not started yet** — no org repo created yet. Upstream `ttrroyy/Rawline` (C++20 / Qt6 / CMake / Go `core/`) is the planned base.
@@ -193,7 +195,7 @@ xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release -sd
 ## 6. Ordered Next Tasks
 
 1. **On-Device Verification of iOS `cd033ff`**:
-   - Install `Rawline-unsigned.ipa` from CircleCI `build-app` artifacts and verify: (a) `olcrtc` ping works while another VPN is active, (b) "Проверить текущее подключение" shows ping + country flag/code without IP, (c) User-Agent sends `Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92-<commit>`, (d) `strict_route` stays locked ON and clean JSON route name displays.
+   - Install `Rawline-unsigned.ipa` from CircleCI `build-ios` artifacts and verify: (a) `olcrtc` ping works while another VPN is active, (b) "Проверить текущее подключение" shows ping + country flag/code without IP, (c) User-Agent sends `Happ/3.0/iOS RWPE-7XLESLA56TXZ44HQ92-<commit>`, (d) `strict_route` stays locked ON and clean JSON route name displays.
 2. **Speed Up Android CI Caching**:
    - Either add a cached `.circleci/config.yml` to `RawlineProviderEdition` or optimize `.github/actions/android-build/action.yml` (single `./gradlew --build-cache` invocation, cache `routeprofiles` / `sing-box-dashboard` / `Rawline` checkout, avoid 10 GB cache eviction churn).
 3. **Sync Android & iOS Minor Parity Items**:
@@ -210,8 +212,8 @@ xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release -sd
 ## 7. Additional Agent Operational Notes
 
 - **Git Author & Branches**: Commit with the repo owner's identity (`soldout22 <362278134+soldout22@users.noreply.github.com>`). Android default branch is `stable`; iOS default branch is `dev`.
-- **iOS Build-Tagged Go Files (`//go:build rlios_core`)**: `go test ./...` and `go vet ./...` on Linux/macOS do **NOT** compile `*_core.go` files tagged `rlios_core` because they import `RawlineCore/mobile` and `RawlineCore/carriers/*`. Whenever changing any shared helper signature in `go/rlios/` (e.g., `safeHTTPSClient`, `waitProbeSOCKS`, `hasActiveVPNInterface`), ALWAYS grep all `*_core.go` files to avoid breaking `gomobile bind` in CircleCI `build-core`.
+- **iOS Build-Tagged Go Files (`//go:build rlios_core`)**: `go test ./...` and `go vet ./...` on Linux/macOS do **NOT** compile `*_core.go` files tagged `rlios_core` because they import `RawlineCore/mobile` and `RawlineCore/carriers/*`. Whenever changing any shared helper signature in `go/rlios/` (e.g., `safeHTTPSClient`, `waitProbeSOCKS`, `hasActiveVPNInterface`), ALWAYS grep all `*_core.go` files to avoid breaking `gomobile bind` in CircleCI `build-ios`.
 - **iOS `gofmt` Strictness**: Both CircleCI `go-test` and GitHub Actions `Go tests (rlios)` fail immediately on any `gofmt -l .` diff (including `var (...)` alignment). Always run `gofmt` before pushing.
-- **CircleCI Free Plan Concurrency**: Only 1 macOS VM runs at a time, so `build-core`, `build-aivpn`, and the 5 `build-rust-*` matrix jobs execute sequentially on cold cache, then restore in seconds on warm cache. Changing `go/rlios/` only invalidates `build-core` (not Rust/Aivpn caches).
+- **CircleCI Free Plan Concurrency**: Only 1 macOS VM runs at a time, so all framework and app work now runs in one `build-ios` job with validated independent framework caches; cold frameworks are built only on miss. Changing `go/rlios/` only invalidates the RawlineCore cache (not Aivpn/Rust caches). The Linux `go-test` job overlaps it; the workflow fails if either fails.
 - **Upstream Merge Hygiene**: Keep Provider Edition changes modular (dedicated files like `ProviderPolicy.swift`, `incy_autorouting.go`, `BootstrapDohResolver.kt`, `ManagedBackupPolicy.*`) so `upstream-sync.yml` merges from `ttrroyy/RawlineMobile` and `ttrroyy/RawlineIOS` stay low-conflict.
 - **Security**: Never commit or log tokens, keystores, mobileprovisions, or live provider subscription URLs.

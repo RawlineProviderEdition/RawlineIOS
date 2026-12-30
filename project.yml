@@ -18,8 +18,10 @@ settings:
     ENABLE_BITCODE: NO
     SWIFT_EMIT_LOC_STRINGS: YES
     DEAD_CODE_STRIPPING: YES
-    # The Rust frameworks have device and arm64 simulator slices.
-    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    # Device-only build: the bundled XCFrameworks carry only the arm64 device slice.
+    SUPPORTED_PLATFORMS: iphoneos
+    # Xcode 27 compiler-managed caching for compatible local incremental builds.
+    COMPILATION_CACHE_ENABLE_CACHING: YES
     # Set your team to sign locally; CI builds unsigned.
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic

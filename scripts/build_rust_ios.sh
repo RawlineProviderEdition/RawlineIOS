@@ -7,7 +7,7 @@
 #   csqtt26       RlCsqtt26.xcframework      CSQTT 2.6.0 (SanityProtocol/csqtt)
 #   slipstream    RlSlipstream.xcframework   slipstream-rust's client (Mygod/slipstream-rust)
 # Pins, toolchain and Rawline's own adaptations as Rawline's script/build_csqtt.sh (Rawline e5f59f8) and
-# RawlineMobile's scripts/build_carrier_clients.sh. Device and arm64 simulator slices.
+# RawlineMobile's scripts/build_carrier_clients.sh. Device-only arm64 slice.
 set -euo pipefail
 LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or slipstream}
 OUT=${2:?output folder}
@@ -57,12 +57,19 @@ esac
 
 SRC="$WORK/src"
 fetch "$SRC" "$URL" "$PIN"
-for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
-rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
+bash "$ROOT/scripts/ensure_rust.sh" "$TOOLCHAIN" aarch64-apple-ios
 # The release profiles strip and (slipstream) abort on panic: a library keeps its exported entry point and
 # unwinds to it, so a failure ends the connection, not the extension.
 export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_PANIC=unwind
-export CARGO_TARGET_DIR="$WORK/target"
+# Local builds can point cargo at a persistent per-library target directory through RAWLINE_BUILD_CACHE.
+if [ -z "${CARGO_TARGET_DIR:-}" ]; then
+  if [ -n "${RAWLINE_BUILD_CACHE:-}" ]; then
+    mkdir -p "$RAWLINE_BUILD_CACHE/cargo-target/$LIB"
+    export CARGO_TARGET_DIR="$RAWLINE_BUILD_CACHE/cargo-target/$LIB"
+  else
+    export CARGO_TARGET_DIR="$WORK/target"
+  fi
+fi
 
 if [ "$LIB" = slipstream ]; then
   git -C "$SRC" submodule update -q --init --recursive --depth 1
@@ -74,19 +81,16 @@ if [ "$LIB" = slipstream ]; then
   fi
   sed -i '' "1s|.*|#!$(command -v bash)|" "$SRC/scripts/build_picoquic.sh"
   mkdir -p "$WORK/no-pkgconfig"
-  for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-    (cd "$SRC" && PICOQUIC_BUILD_DIR="$WORK/picoquic-$target" PKG_CONFIG_LIBDIR="$WORK/no-pkgconfig" PKG_CONFIG_PATH= \
-      cargo +"$TOOLCHAIN" build --release --locked -p slipstream-client --lib --target "$target" \
-        --features openssl-vendored,picoquic-minimal-build)
-  done
+  target=aarch64-apple-ios
+  (cd "$SRC" && PICOQUIC_BUILD_DIR="$WORK/picoquic-$target" PKG_CONFIG_LIBDIR="$WORK/no-pkgconfig" PKG_CONFIG_PATH= \
+    cargo +"$TOOLCHAIN" build --release --locked -p slipstream-client --lib --target "$target" \
+      --features openssl-vendored,picoquic-minimal-build)
   DYLIB=librlslipstream.dylib
   LICENSE="$SRC/LICENSE"
 else
   python3 "$(rawline_script "$PREPARE")" "$SRC"
   python3 "$ROOT/go/patches/rust_ios.py" csqtt "$SRC/rust-client" "$SYMBOL" "$NAME"
-  for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-    cargo +"$TOOLCHAIN" build --release --locked --lib --target "$target" --manifest-path "$SRC/rust-client/Cargo.toml"
-  done
+  cargo +"$TOOLCHAIN" build --release --locked --lib --target aarch64-apple-ios --manifest-path "$SRC/rust-client/Cargo.toml"
   DYLIB=lib$(echo "$NAME" | tr '[:upper:]' '[:lower:]').dylib
   LICENSE="$SRC/LICENSE"
 fi
@@ -127,10 +131,9 @@ PLIST
   nm -gU "$fw/$NAME" | grep -q " _rlios_" || { echo "$NAME exports no rlios entry point" >&2; exit 1; }
 }
 framework aarch64-apple-ios iPhoneOS "$WORK/fw-ios"
-framework aarch64-apple-ios-sim iPhoneSimulator "$WORK/fw-sim"
 rm -rf "$OUT/$NAME.xcframework"
 mkdir -p "$OUT"
-xcodebuild -create-xcframework -framework "$WORK/fw-ios/$NAME.framework" -framework "$WORK/fw-sim/$NAME.framework" \
+xcodebuild -create-xcframework -framework "$WORK/fw-ios/$NAME.framework" \
   -output "$OUT/$NAME.xcframework"
 cp "$LICENSE" "$OUT/$NAME.xcframework/LICENSE"
 if [ -f "$SRC/NOTICE" ]; then cat "$SRC/NOTICE" >> "$OUT/$NAME.xcframework/LICENSE"; fi

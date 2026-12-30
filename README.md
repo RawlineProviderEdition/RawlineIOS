@@ -55,7 +55,7 @@
 
 ## Сборка
 
-Приложение собирает CI на macOS: [`.github/workflows/ios.yml`](.github/workflows/ios.yml). Go-ядро и клиенты протоколов собираются в `RawlineCore.xcframework` ([`scripts/build_core_ios.sh`](scripts/build_core_ios.sh)) из закреплённых коммитов оригинальных репозиториев ([`scripts/prepare_core_ios.sh`](scripts/prepare_core_ios.sh)), Rust-клиенты - в отдельные фреймворки; проект Xcode генерируется из [`project.yml`](project.yml) через XcodeGen.
+Приложение собирает CI на macOS: [`.github/workflows/ios.yml`](.github/workflows/ios.yml) (резервный) и CircleCI (`build-ios` на одной macOS-VM с кэшами кадров). Go-ядро и клиенты протоколов собираются в `RawlineCore.xcframework` ([`scripts/build_core_ios.sh`](scripts/build_core_ios.sh)) из закреплённых коммитов оригинальных репозиториев ([`scripts/prepare_core_ios.sh`](scripts/prepare_core_ios.sh)), Rust-клиенты - в отдельные фреймворки; проект Xcode генерируется из [`project.yml`](project.yml) через XcodeGen. Сборка только для реальных устройств (arm64, без симулятора); локальная ускоренная сборка: `bash scripts/build_local_ios.sh`.
 
 ## Лицензия
 

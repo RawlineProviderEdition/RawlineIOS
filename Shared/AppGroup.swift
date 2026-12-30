@@ -88,7 +88,7 @@ enum AppGroup {
         if let url = resolved.url {
             return url
         }
-        // Unsigned CI, simulator, or re-signed builds without a shared App Group entitlement.
+        // Unsigned CI or re-signed builds without a shared App Group entitlement.
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url

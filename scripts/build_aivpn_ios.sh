@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AivpnCore.xcframework: aivpn's own iOS core (infosave2007/aivpn crates/aivpn-ios-core, MIT) as a dynamic
-# framework for the device and the simulator. RawlineCore's AIVPN carrier (go/rlios/carrier_aivpn_core.go)
+# framework for the device (arm64). RawlineCore's AIVPN carrier (go/rlios/carrier_aivpn_core.go)
 # calls aivpn_run_tunnel on a socket pair; the app embeds this framework and the extension links it from there.
 # Not static: rust_eh_personality would be a fourth personality routine in the extension, which Xcode 26's ld rejects.
 set -euo pipefail
@@ -13,21 +13,22 @@ git init -q "$WORK/aivpn"
 git -C "$WORK/aivpn" fetch -q --depth=1 https://github.com/infosave2007/aivpn.git "$AIVPN"
 git -C "$WORK/aivpn" checkout -q --detach FETCH_HEAD
 test "$(git -C "$WORK/aivpn" rev-parse HEAD)" = "$AIVPN"
-for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
-rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+bash "$ROOT/scripts/ensure_rust.sh" "$TOOLCHAIN" aarch64-apple-ios
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
 # rustc's own strip leaves the string table where Xcode 27's ld refuses it (scripts/check_macho_align.py).
 export CARGO_PROFILE_RELEASE_STRIP=none
+# Local builds can reuse a persistent Cargo target directory across runs.
+if [ -z "${CARGO_TARGET_DIR:-}" ]; then
+  if [ -n "${RAWLINE_BUILD_CACHE:-}" ]; then
+    mkdir -p "$RAWLINE_BUILD_CACHE/aivpn-target"
+    export CARGO_TARGET_DIR="$RAWLINE_BUILD_CACHE/aivpn-target"
+  fi
+fi
 cd "$WORK/aivpn"
 # No SSH installer (the app has no server installer); the tunnel alone.
-for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-  cargo +"$TOOLCHAIN" rustc --release --locked -p aivpn-ios-core --lib --crate-type cdylib --no-default-features \
-    --target "$target"
-done
-
-mkdir -p "$WORK/sim"
-lipo -create target/aarch64-apple-ios-sim/release/libaivpn_core.dylib target/x86_64-apple-ios/release/libaivpn_core.dylib \
-  -output "$WORK/sim/libaivpn_core.dylib"
+cargo +"$TOOLCHAIN" rustc --release --locked -p aivpn-ios-core --lib --crate-type cdylib --no-default-features \
+  --target aarch64-apple-ios
+AIVPN_DYLIB="${CARGO_TARGET_DIR:-target}/aarch64-apple-ios/release/libaivpn_core.dylib"
 
 framework() { # <dylib> <platform> <dir>
   local fw="$3/AivpnCore.framework"
@@ -62,12 +63,10 @@ framework() { # <dylib> <platform> <dir>
 PLIST
   nm -gU "$fw/AivpnCore" | grep -q " _aivpn_run_tunnel$" || { echo "AivpnCore exports no aivpn_run_tunnel" >&2; exit 1; }
 }
-framework target/aarch64-apple-ios/release/libaivpn_core.dylib iPhoneOS "$WORK/fw-ios"
-framework "$WORK/sim/libaivpn_core.dylib" iPhoneSimulator "$WORK/fw-sim"
+framework "$AIVPN_DYLIB" iPhoneOS "$WORK/fw-ios"
 rm -rf "$OUT/AivpnCore.xcframework"
 mkdir -p "$OUT"
-xcodebuild -create-xcframework -framework "$WORK/fw-ios/AivpnCore.framework" \
-  -framework "$WORK/fw-sim/AivpnCore.framework" -output "$OUT/AivpnCore.xcframework"
+xcodebuild -create-xcframework -framework "$WORK/fw-ios/AivpnCore.framework" -output "$OUT/AivpnCore.xcframework"
 cp LICENSE "$OUT/AivpnCore.xcframework/AIVPN-LICENSE"
 printf 'aivpn %s\nRust %s\n' "$AIVPN" "$TOOLCHAIN" > "$OUT/AivpnCore.xcframework/SOURCES.txt"
 du -sh "$OUT/AivpnCore.xcframework"/*/

@@ -32,7 +32,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: false
+          cache: true
+          cache-dependency-path: go/rlios/go.sum
       - name: go vet and test
         working-directory: go/rlios
         run: |
@@ -128,8 +129,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Read core.properties
-        run: grep -v '^#' core.properties >> "$GITHUB_ENV"
+        run: |
+          grep -v '^#' core.properties >> "$GITHUB_ENV"
+          echo "GOCACHE=$HOME/Library/Caches/rawline-go-build" >> "$GITHUB_ENV"
+      - name: xcframework cache
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: Frameworks/RawlineCore.xcframework
+          key: rawline-xcframework-v3-device-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ env.RAWLINE_CORE_REF }}-${{ hashFiles('go/rlios/**', 'go/patches/**', 'scripts/prepare_core_ios.sh', 'scripts/build_core_ios.sh', 'scripts/validate_xcframework.py', 'scripts/check_macho_align.py', 'core.properties', 'third_party/rawlinemobile/**', 'third_party/rawline-desktop/**') }}
+      - name: Validate cached RawlineCore.xcframework
+        id: validate
+        run: |
+          if [ -d Frameworks/RawlineCore.xcframework ] && python3 scripts/validate_xcframework.py Frameworks/RawlineCore.xcframework --header-symbol RliosNewTunnel --header-symbol MobileNewInstance; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf Frameworks/RawlineCore.xcframework
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Checkout Rawline core
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
         run: |
           set -euo pipefail
           CORE_DIR="$RUNNER_TEMP/Rawline"
@@ -138,33 +157,39 @@ jobs:
           git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
           git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
           echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
-      - name: xcframework cache
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: Frameworks/RawlineCore.xcframework
-          key: rawline-xcframework-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ env.RAWLINE_CORE_REF }}-${{ hashFiles('go/rlios/**', 'go/patches/**', 'scripts/*_core_ios.sh', 'core.properties', 'third_party/rawlinemobile/**', 'third_party/rawline-desktop/**') }}
       - uses: actions/setup-go@v7
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
       - name: Go module cache
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
         uses: actions/cache@v6
         with:
           path: ~/go/pkg/mod
           key: go-mod-ios-${{ env.RAWLINE_CORE_REF }}
           restore-keys: go-mod-ios-
+      - name: Go build cache
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/rawline-go-build
+          key: go-build-ios-v2-${{ env.GO_VERSION }}
+          restore-keys: go-build-ios-v2-
       - name: Install gomobile
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
         run: |
+          export GOCACHE="$HOME/Library/Caches/rawline-go-build"
           go install github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION
           go install github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Build RawlineCore.xcframework
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: bash scripts/build_core_ios.sh "$CORE_DIR" "$GITHUB_WORKSPACE/Frameworks"
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/run_timed.sh core bash scripts/build_core_ios.sh "$CORE_DIR" "$GITHUB_WORKSPACE/Frameworks"
+          python3 scripts/validate_xcframework.py Frameworks/RawlineCore.xcframework \
+            --header-symbol RliosNewTunnel --header-symbol MobileNewInstance
       - name: Size report
         run: |
           du -sh Frameworks/RawlineCore.xcframework/*/
@@ -187,10 +212,32 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/AivpnCore.xcframework
-          key: aivpn-xcframework-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ hashFiles('scripts/build_aivpn_ios.sh', 'scripts/check_macho_align.py') }}
+          key: aivpn-xcframework-v3-device-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ hashFiles('scripts/build_aivpn_ios.sh', 'scripts/check_macho_align.py', 'scripts/ensure_rust.sh', 'scripts/validate_xcframework.py') }}
+      - name: Validate cached AivpnCore.xcframework
+        id: validate
+        run: |
+          if [ -d Frameworks/AivpnCore.xcframework ] && python3 scripts/validate_xcframework.py Frameworks/AivpnCore.xcframework --nm-symbol _aivpn_run_tunnel; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf Frameworks/AivpnCore.xcframework
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cargo cache
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-ios-${{ hashFiles('scripts/ensure_rust.sh', 'scripts/build_aivpn_ios.sh') }}
+          restore-keys: cargo-ios-
       - name: Build AivpnCore.xcframework
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: bash scripts/build_aivpn_ios.sh "$GITHUB_WORKSPACE/Frameworks"
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/run_timed.sh aivpn bash scripts/build_aivpn_ios.sh "$GITHUB_WORKSPACE/Frameworks"
+          python3 scripts/validate_xcframework.py Frameworks/AivpnCore.xcframework --nm-symbol _aivpn_run_tunnel
       - uses: actions/upload-artifact@v7
         with:
           name: AivpnCore.xcframework
@@ -208,11 +255,11 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { lib: csqtt, framework: RlCsqtt }
-          - { lib: csqtt-compat, framework: RlCsqttCompat }
-          - { lib: csqttr, framework: RlCsqttr }
-          - { lib: csqtt26, framework: RlCsqtt26 }
-          - { lib: slipstream, framework: RlSlipstream }
+          - { lib: csqtt, framework: RlCsqtt, symbol: _rlios_csqtt_main }
+          - { lib: csqtt-compat, framework: RlCsqttCompat, symbol: _rlios_csqtt_compat_main }
+          - { lib: csqttr, framework: RlCsqttr, symbol: _rlios_csqttr_main }
+          - { lib: csqtt26, framework: RlCsqtt26, symbol: _rlios_csqtt26_main }
+          - { lib: slipstream, framework: RlSlipstream, symbol: _rlios_slipstream_main }
     steps:
       - uses: actions/checkout@v7
       - name: xcframework cache
@@ -220,10 +267,34 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/${{ matrix.framework }}.xcframework
-          key: rust-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'scripts/check_macho_align.py', 'go/patches/rust_ios.py', 'core.properties', 'rust.properties') }}
+          key: rust-v3-device-${{ vars.IOS_MACOS_RUNNER || 'macos-15' }}-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'scripts/check_macho_align.py', 'scripts/ensure_rust.sh', 'scripts/validate_xcframework.py', 'go/patches/rust_ios.py', 'core.properties', 'rust.properties') }}
+      - name: Validate cached ${{ matrix.framework }}.xcframework
+        id: validate
+        run: |
+          if [ -d "Frameworks/${{ matrix.framework }}.xcframework" ] && python3 scripts/validate_xcframework.py "Frameworks/${{ matrix.framework }}.xcframework" --nm-symbol "${{ matrix.symbol }}"; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "Frameworks/${{ matrix.framework }}.xcframework"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cargo cache
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-ios-rust-${{ matrix.lib }}-${{ hashFiles('scripts/ensure_rust.sh', 'scripts/build_rust_ios.sh', 'go/patches/rust_ios.py', 'rust.properties') }}
+          restore-keys: |
+            cargo-ios-rust-${{ matrix.lib }}-
+            cargo-ios-
       - name: Build ${{ matrix.framework }}.xcframework
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: bash scripts/build_rust_ios.sh ${{ matrix.lib }} "$GITHUB_WORKSPACE/Frameworks"
+        if: steps.cache.outputs.cache-hit != 'true' || steps.validate.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/run_timed.sh rust-${{ matrix.lib }} bash scripts/build_rust_ios.sh ${{ matrix.lib }} "$GITHUB_WORKSPACE/Frameworks"
+          python3 scripts/validate_xcframework.py "Frameworks/${{ matrix.framework }}.xcframework" --nm-symbol "${{ matrix.symbol }}"
       - uses: actions/upload-artifact@v7
         with:
           name: Rust-${{ matrix.framework }}
@@ -255,89 +326,55 @@ jobs:
           pattern: Rust-*
           merge-multiple: true
           path: Frameworks/
-      - name: Fetch sing-box dashboard
+      - name: Asset cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/rawline-assets
+          key: rawline-assets-v2-b914f8933c8ed311c4fb6a0618921ebc43bc1155
+      - name: Fetch build assets
         run: |
-          # RawlineMobile's .github/actions/sing-box-dashboard: the dashboard the tunnel's api service serves.
           set -euo pipefail
-          mkdir -p Resources/sb-dashboard
-          # One fixed commit of gh-pages, not whatever is there on the day of a signed build.
-          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/b914f8933c8ed311c4fb6a0618921ebc43bc1155 -o "$RUNNER_TEMP/dashboard.tar.gz"
-          echo "e996d4e184dd27206f1e09164598ff74f69062d455c15bc417115e74b0aa3ba1  $RUNNER_TEMP/dashboard.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/dashboard.tar.gz" --strip-components=1 -C Resources/sb-dashboard
-          find Resources/sb-dashboard -type f -name '.*' -delete
-          test -s Resources/sb-dashboard/index.html
-          du -sh Resources/sb-dashboard
-      - name: Fetch the built-in rule lists
-        # A list that cannot be had today is downloaded by the app itself, as before; a release carries them all.
+          export RAWLINE_ASSET_CACHE="$HOME/.cache/rawline-assets"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export RAWLINE_STRICT_RULESETS=1; fi
+          bash scripts/run_timed.sh fetch-assets bash scripts/fetch_build_assets.sh
+      - name: Swift checks (parallel)
         run: |
-          bash scripts/fetch_rulesets.sh || { echo "::warning::some rule lists are missing from the build"; [ "$GITHUB_REF_TYPE" != tag ]; }
-      - name: The app takes over a session the tunnel renewed
-        run: |
-          swiftc Shared/MaxRenewal.swift tests/max-renewal/main.swift -o "$RUNNER_TEMP/max-renewal"
-          "$RUNNER_TEMP/max-renewal"
-      - name: Provider Edition policy and backup tests
-        run: |
-          swiftc Shared/AppGroup.swift Shared/Models.swift Shared/ProviderPolicy.swift App/ManagedBackupPolicy.swift tests/provider-policy/main.swift -o "$RUNNER_TEMP/provider-policy"
-          "$RUNNER_TEMP/provider-policy"
-      - name: A copied rule gets a name of its own
-        run: |
-          swiftc App/RuleCopyName.swift tests/rule-copy/main.swift -o "$RUNNER_TEMP/rule-copy"
-          "$RUNNER_TEMP/rule-copy"
-      - name: Copies of a server have a TURN choice each
-        run: |
-          swiftc App/ChoiceKeys.swift tests/choice-keys/main.swift -o "$RUNNER_TEMP/choice-keys"
-          "$RUNNER_TEMP/choice-keys"
-      - name: The rules the connections screen adds
-        run: |
-          swiftc App/RouteModels.swift App/SimpleRules.swift tests/simple-rules/main.swift -o "$RUNNER_TEMP/simple-rules"
-          "$RUNNER_TEMP/simple-rules"
-      - name: A large subscription is listed at once
-        run: |
-          swiftc -O Shared/Models.swift Shared/AppGroup.swift Shared/ProviderPolicy.swift App/ServerOrder.swift tests/server-order/main.swift -o "$RUNNER_TEMP/server-order"
-          "$RUNNER_TEMP/server-order"
+          set -euo pipefail
+          python3 scripts/run_swift_checks.py
       - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate project
         run: |
-          sips -z 1024 1024 App/Assets.xcassets/AppIcon.appiconset/icon-1024.png >/dev/null
-          xcodegen generate
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
       - name: Build for device (unsigned)
         run: |
+          set -euo pipefail
           VERSION_SETTINGS=(CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" RAWLINE_BUILD_COMMIT_HASH="$(git rev-parse --short=7 HEAD)")
           if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION_SETTINGS+=(MARKETING_VERSION="${GITHUB_REF_NAME#v}"); fi
+          set +e
           xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" "${VERSION_SETTINGS[@]}" build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
-            || { grep -E -A2 'error:|ld: |Undefined symbols|referenced from' "$RUNNER_TEMP/xcodebuild.log" | head -150; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+            -parallelizeTargets -jobs "$(sysctl -n hw.logicalcpu)" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" "${VERSION_SETTINGS[@]}" \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            grep -E -A2 'error:|ld: |Undefined symbols|referenced from' "$RUNNER_TEMP/xcodebuild.log" | head -150 || true
+            tail -40 "$RUNNER_TEMP/xcodebuild.log" || true
+            exit "$rc"
+          fi
           grep -E 'warning: .*\.swift' "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -40 || true
-          test -d build/Build/Products/Release-iphoneos/Rawline.app
-          test -f build/Build/Products/Release-iphoneos/Rawline.app/PlugIns/RawlineTunnel.appex/RawlineTunnel
-          for d in . PlugIns/RawlineTunnel.appex PlugIns/RawlineWidget.appex; do
-            test -f "build/Build/Products/Release-iphoneos/Rawline.app/$d/PrivacyInfo.xcprivacy"
-          done
-          for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqtt26 RlSlipstream AivpnCore; do
-            test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
-            python3 scripts/check_macho_align.py "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
-          done
+          bash scripts/verify_ios_app.sh build/Build/Products/Release-iphoneos/Rawline.app
       - name: Package unsigned IPA
-        run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/Rawline.app Payload/
-          zip -qry Rawline-unsigned.ipa Payload
-          du -h Rawline-unsigned.ipa
-          du -sh Payload/Rawline.app/PlugIns/RawlineTunnel.appex
+        run: bash scripts/package_ipa.sh build/Build/Products/Release-iphoneos/Rawline.app Rawline-unsigned.ipa
       - uses: actions/upload-artifact@v7
         with:
           name: Rawline-unsigned-ipa
           path: Rawline-unsigned.ipa
           retention-days: 14
-      - name: Build for simulator
-        run: |
-          xcodebuild -project Rawline.xcodeproj -scheme Rawline -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
-            CODE_SIGNING_ALLOWED=NO RAWLINE_BUILD_COMMIT_HASH="$(git rev-parse --short=7 HEAD)" build > "$RUNNER_TEMP/xcodebuild-sim.log" 2>&1 \
-            || { grep -E -A2 'error:|ld: |Undefined symbols|referenced from' "$RUNNER_TEMP/xcodebuild-sim.log" | head -150; tail -40 "$RUNNER_TEMP/xcodebuild-sim.log"; exit 1; }
-          test -d build-sim/Build/Products/Debug-iphonesimulator/Rawline.app
 
   request-release:
     name: Request signed release

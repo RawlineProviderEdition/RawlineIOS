@@ -250,17 +250,15 @@ void slipstream_set_stream_limit(picoquic_cnx_t *cnx, uint64_t stream_id, uint64
         ("STREAM_READ_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;", "STREAM_READ_BUFFER_MAX_BYTES: usize = 64 * 1024;"),
     ])
 
-    # picoquic and picotls through CMake for iOS (device or simulator by Cargo's TARGET); the vendored
-    # OpenSSL lies outside the SDK's sysroot.
+    # picoquic and picotls through CMake for the iOS device slice; the vendored OpenSSL lies outside
+    # the SDK's sysroot.
     patch(root / "scripts" / "build_picoquic.sh", [(
         'if [[ -n "${OPENSSL_ROOT_DIR:-}" ]]; then\n',
         'if [[ "${TARGET:-}" == *apple-ios* ]]; then\n'
         '  CMAKE_ARGS+=("-DCMAKE_SYSTEM_NAME=iOS" "-DCMAKE_OSX_ARCHITECTURES=arm64"\n'
         '    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${IPHONEOS_DEPLOYMENT_TARGET:-17.0}" "-DPTLS_WITH_FUSION=OFF" "-DWITH_FUSION=OFF"\n'
         '    "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH" "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH"\n'
-        '    "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH")\n'
-        '  if [[ "${TARGET}" == *-sim ]]; then CMAKE_ARGS+=("-DCMAKE_OSX_SYSROOT=iphonesimulator")\n'
-        '  else CMAKE_ARGS+=("-DCMAKE_OSX_SYSROOT=iphoneos"); fi\n'
+        '    "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH" "-DCMAKE_OSX_SYSROOT=iphoneos")\n'
         'fi\n\n'
         'if [[ -n "${OPENSSL_ROOT_DIR:-}" ]]; then\n')])
 
