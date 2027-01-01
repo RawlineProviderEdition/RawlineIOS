@@ -126,6 +126,12 @@ func runTests() throws {
     ManagedSubscriptionPolicy.sanitizeManagedName(for: &domainSub, preferredTitle: "My VPN")
     check(domainSub.name == "My VPN", "safe provider title replaces default managed placeholder")
 
+    ManagedSubscriptionPolicy.sanitizeManagedName(for: &domainSub, preferredTitle: "Renamed VPN")
+    check(domainSub.name == "Renamed VPN", "updated safe provider title replaces previous managed title")
+
+    ManagedSubscriptionPolicy.sanitizeManagedName(for: &domainSub, preferredTitle: nil)
+    check(domainSub.name == "Renamed VPN", "missing preferred title keeps existing safe managed title")
+
     var leakyTitleSub = Subscription(name: "yslgod.onlyme.lol", url: "https://yslgod.onlyme.lol/sub/secret")
     ManagedSubscriptionPolicy.sanitizeManagedName(for: &leakyTitleSub, preferredTitle: "https://yslgod.onlyme.lol")
     check(leakyTitleSub.name == ManagedSubscriptionPolicy.defaultManagedName, "leaky preferred title falls back to default managed name")

@@ -389,8 +389,8 @@ final class ProfileStore: ObservableObject {
                     ManagedSubscriptionPolicy.applyHideURLHeader(to: &db.subscriptions[i], hideURLEnabled: hideURL)
                     ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i], preferredTitle: info?.title)
                     persist()
-                } else if let title = info?.title, !title.isEmpty,
-                          [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host, ManagedSubscriptionPolicy.defaultManagedName].contains(db.subscriptions[i].name) {
+                } else if let title = info?.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
+                          db.subscriptions[i].name != title {
                     db.subscriptions[i].name = title
                     persist()
                 }
@@ -550,8 +550,7 @@ final class ProfileStore: ObservableObject {
                 }
                 if db.subscriptions[i].isManaged {
                     ManagedSubscriptionPolicy.sanitizeManagedName(for: &db.subscriptions[i], preferredTitle: info?.title)
-                } else if let title = info?.title, !title.isEmpty,
-                          [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host, ManagedSubscriptionPolicy.defaultManagedName].contains(db.subscriptions[i].name) {
+                } else if let title = info?.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
                     db.subscriptions[i].name = title
                 }
             }

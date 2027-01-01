@@ -40,16 +40,14 @@ enum ManagedSubscriptionPolicy {
     }
 
     /// Ensures a managed subscription's display name never exposes its domain or URL.
-    /// Uses `preferredTitle` (from provider metadata) when non-empty and safe; otherwise falls back to `defaultManagedName`.
+    /// Always adopts a non-empty, safe `preferredTitle` (from provider metadata) so updated `Profile-Title`
+    /// headers propagate automatically on refresh; otherwise falls back to `defaultManagedName` if needed.
     static func sanitizeManagedName(for subscription: inout Subscription, preferredTitle: String? = nil) {
         let candidate = preferredTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let current = subscription.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentLeaks = nameLeaksManagedHost(current, managedURL: subscription.url)
-        let currentIsPlaceholder = current.isEmpty || current == defaultManagedName
         if !candidate.isEmpty && !nameLeaksManagedHost(candidate, managedURL: subscription.url) {
-            if currentLeaks || currentIsPlaceholder {
-                subscription.name = candidate
-            }
+            subscription.name = candidate
             return
         }
         if currentLeaks {
